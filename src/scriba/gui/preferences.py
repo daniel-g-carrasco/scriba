@@ -14,7 +14,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 from scriba import APP_ID, APP_NAME, WEBSITE, WINDOWS, __version__  # noqa: E402
-from scriba.app import config, credits, jobs, models, recording  # noqa: E402
+from scriba.app import config, credits, interface_languages, jobs, models, recording  # noqa: E402
 from scriba.core import terms  # noqa: E402
 from scriba.i18n import _, ngettext  # noqa: E402
 
@@ -23,9 +23,8 @@ from .secondaries import fit_preferences, header_bars_below, present_secondary  
 from .sizing import available_size  # noqa: E402
 from .style_values import SPACE_XL  # noqa: E402
 from .ui import (choose_folder, escape, file_dialog_done, recordings_folder, report, run_in_thread,  # noqa: E402
-                 toolkit_versions)
+                 show_qualities, toolkit_versions)
 
-QUALITIES = ("turbo", "large")
 ELSEWHERE = ("scriba", "beside")    # app/config.py, elsewhere
 LICENCES = {"MIT": Gtk.License.MIT_X11, "Apache-2.0": Gtk.License.APACHE_2_0, "BSD-3-Clause": Gtk.License.BSD_3,
             "GPL-3.0-or-later": Gtk.License.GPL_3_0, "LGPL-2.1-or-later": Gtk.License.LGPL_2_1}
@@ -54,7 +53,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         theme.set_selected(next((i for i, (code, _l) in enumerate(themes) if code == cfg.theme), 0))
         theme.connect("notify::selected", lambda r, _p: self._set_theme(themes[r.get_selected()][0]))
         group.add(theme)
-        languages = [("", _("Desktop language")), ("en", "English"), ("it", "Italiano")]
+        languages = [("", _("Desktop language")), *interface_languages.LANGUAGES.items()]
         language = Adw.ComboRow(use_markup=False, title=_("Language"), subtitle=_("Applied at the next start"))
         language.set_model(Gtk.StringList.new([label for _code, label in languages]))
         language.set_selected(next((i for i, (code, _l) in enumerate(languages) if code == cfg.language), 0))
@@ -81,10 +80,10 @@ class PreferencesDialog(Adw.PreferencesDialog):
         handler = window.cards.connect("changed", lambda _test: self._show_test())
         self.connect("closed", lambda *_: window.cards.disconnect(handler))
         self._show_test()
-        self.quality_row = Adw.ComboRow(use_markup=False, title=_("Usual Quality"),
-                                        model=Gtk.StringList.new([_("Fast"), _("Precise, slower")]))
-        self.quality_row.set_selected(QUALITIES.index(cfg.quality) if cfg.quality in QUALITIES else 0)
-        self.quality_row.connect("notify::selected", lambda r, _p: self._set("quality", QUALITIES[r.get_selected()]))
+        self.quality_row = Adw.ComboRow(use_markup=False, title=_("Usual Quality"))
+        self._qualities = show_qualities(self.quality_row, cfg)
+        self.quality_row.connect("notify::selected", lambda r, _p: r.get_selected() < len(self._qualities) and
+                                 self._set("quality", self._qualities[r.get_selected()]))
         group.add(self.quality_row)
         backends = ("auto", "community", "legacy")
         self.voice_backend_row = Adw.ComboRow(use_markup=False, title=_("Voice Method"), subtitle_lines=2,
@@ -156,9 +155,10 @@ class PreferencesDialog(Adw.PreferencesDialog):
             self.call_mute_row.connect("notify::active", lambda r, _p: self._set("follow_call_mute", r.get_active()))
             group.add(self.call_mute_row)
             self.teams_names_row = Adw.SwitchRow(
-                use_markup=False, title=_("Names from Teams"), active=cfg.teams_names,
-                subtitle=_("Propose voice names from Teams speaker borders during recording. "
-                           "Unavailable when Teams is minimized or its picture cannot be read."), subtitle_lines=3)
+                use_markup=False, title=_("Names from Teams and Meet"), active=cfg.teams_names,
+                subtitle=_("Propose voice names from the speaker borders of Teams and Google Meet during recording. "
+                           "Unavailable when the call's window is minimized or its picture cannot be read."),
+                subtitle_lines=3)
             self.teams_names_row.connect("notify::active", lambda r, _p: self._set("teams_names", r.get_active()))
             group.add(self.teams_names_row)
             self.call_stop_row = Adw.SpinRow.new_with_range(0, 60, 1)

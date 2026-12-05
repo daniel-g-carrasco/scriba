@@ -1,8 +1,11 @@
-"""Read-only Teams speaker observations. Pixels stay in memory, never on disk.
+"""Read-only observations of the call program's window: Teams, or Google
+Meet in a browser (core/meet.py). Pixels stay in memory, never on disk.
 
 UIA and GDI live on one worker with physical coordinates. PrintWindow(2)
 is tried first; a covered, unchanged frame cannot prove freshness and is
 unavailable. Screen fallback is allowed only when no higher window overlaps.
+A browser window is looked at only when its title is a Meet page's, and is
+in a call only with Meet's leave button: a video is never a call.
 """
 from __future__ import annotations
 
@@ -17,11 +20,16 @@ from pathlib import PureWindowsPath
 
 from scriba.app import callmute as com
 from scriba.app.log import complain
-from scriba.core import teams
+from scriba.core import callmute, devices, meet, teams
 
 EVERY_S = 0.5
 END_OBSERVATIONS = 6
 PW_RENDERFULLCONTENT = 2
+TEAMS_EXECUTABLE = "ms-teams"
+UIA_CONTROL_TYPE = 30003        # UIA_ControlTypePropertyId
+BUTTON, TEXT = 50000, 50020     # UIA_ButtonControlTypeId, UIA_TextControlTypeId
+VT_I4 = 3
+IUIA_CREATE_OR_CONDITION = 28
 
 
 @dataclass(frozen=True)
@@ -38,6 +46,8 @@ class Reading:
     border_sides: tuple[float, float, float, float] | None = None
     border_bands: teams.Bands | None = None
     remote_names: tuple[str, ...] = ()
+    browser: str = ""               # the browser's executable ("chrome") of a Meet call; "" for Teams
+    mute: str = callmute.UNKNOWN    # the user's microphone in the call, where the window says it (Meet)
 
 
 class CapturePolicy:
@@ -65,10 +75,13 @@ class _BitmapInfo(ctypes.Structure):
 
 class Reader(com.Indicator):
     """COM ownership follows Indicator; no control is ever invoked or clicked."""
+    names = True
+
     def __init__(self, *, names=True):
         self.names = names
         super().__init__()
         self._true = ctypes.c_void_p()
+        self._meet_condition = ctypes.c_void_p()
         self._dpi = None
         self._policy, self._window = CapturePolicy(), None
         self.capture_source = "unavailable"
@@ -82,9 +95,30 @@ class Reader(com.Indicator):
                 raise ctypes.WinError(ctypes.get_last_error())
             com._checked(com._method(self._uia, 21, ctypes.POINTER(ctypes.c_void_p))(
                 self._uia, ctypes.byref(self._true)), "CreateTrueCondition")
+            self._meet_condition = self._buttons_or_texts()
         except BaseException:
             self.close()
             raise
+
+    def _buttons_or_texts(self):
+        """A Meet page has hundreds of elements: only buttons and texts are read."""
+        made = []
+        try:
+            for kind in (BUTTON, TEXT):
+                condition = ctypes.c_void_p()
+                com._checked(com._method(self._uia, com.IUIA_CREATE_PROPERTY_CONDITION, ctypes.c_int, com._VARIANT,
+                                         ctypes.POINTER(ctypes.c_void_p))(
+                    self._uia, UIA_CONTROL_TYPE, com._VARIANT(vt=VT_I4, value=kind), ctypes.byref(condition)),
+                    "CreatePropertyCondition")
+                made.append(condition)
+            either = ctypes.c_void_p()
+            com._checked(com._method(self._uia, IUIA_CREATE_OR_CONDITION, ctypes.c_void_p, ctypes.c_void_p,
+                                     ctypes.POINTER(ctypes.c_void_p))(self._uia, made[0], made[1], ctypes.byref(either)),
+                         "CreateOrCondition")
+            return either
+        finally:
+            for condition in made:
+                com._release(condition)
 
     def _signatures(self):
         self._enum_proc = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
@@ -100,6 +134,7 @@ class Reader(com.Indicator):
             (self._user32, "ReleaseDC", [w.HWND, w.HDC], ctypes.c_int),
             (self._user32, "PrintWindow", [w.HWND, w.HDC, w.UINT], w.BOOL),
             (self._user32, "SetThreadDpiAwarenessContext", [ctypes.c_void_p], ctypes.c_void_p),
+            (self._user32, "GetWindowTextW", [w.HWND, w.LPWSTR, ctypes.c_int], ctypes.c_int),
             (self._gdi, "CreateCompatibleDC", [w.HDC], w.HDC),
             (self._gdi, "DeleteDC", [w.HDC], w.BOOL),
             (self._gdi, "CreateDIBSection", [w.HDC, ctypes.POINTER(_BitmapInfo), w.UINT,
@@ -117,7 +152,9 @@ class Reader(com.Indicator):
             function = getattr(library, name)
             function.argtypes, function.restype = args, result
 
-    def _teams_windows(self):
+    def _call_windows(self):
+        """(window, browser) of every Teams window ("" as browser) and of
+        every visible browser window whose title is a Meet page."""
         windows = []
         def visit(hwnd, _):
             pid = w.DWORD()
@@ -126,9 +163,13 @@ class Reader(com.Indicator):
             if process:
                 try:
                     text, length = ctypes.create_unicode_buffer(32768), w.DWORD(32768)
-                    if (self._kernel.QueryFullProcessImageNameW(process, 0, text, ctypes.byref(length))
-                            and PureWindowsPath(text.value).name.casefold() == "ms-teams.exe"):
-                        windows.append(hwnd)
+                    if self._kernel.QueryFullProcessImageNameW(process, 0, text, ctypes.byref(length)):
+                        name = devices.program_name(PureWindowsPath(text.value).name)
+                        if name == TEAMS_EXECUTABLE:
+                            windows.append((hwnd, ""))
+                        elif (name in devices.BROWSERS and self._user32.IsWindowVisible(hwnd)
+                              and meet.call_title(self._window_text(hwnd)) is not None):
+                            windows.append((hwnd, name))
                 finally:
                     self._kernel.CloseHandle(process)
             return True
@@ -136,6 +177,58 @@ class Reader(com.Indicator):
         if not self._user32.EnumWindows(callback, 0):
             raise ctypes.WinError(ctypes.get_last_error())
         return windows
+
+    def _window_text(self, hwnd) -> str:
+        text = ctypes.create_unicode_buffer(512)
+        return text.value if self._user32.GetWindowTextW(hwnd, text, len(text)) else ""
+
+    def _meet_page(self, hwnd) -> meet.Page:
+        """The buttons and texts of a Meet window, as core/meet.py reads them."""
+        root, found = ctypes.c_void_p(), ctypes.c_void_p()
+        try:
+            com._checked(com._method(self._uia, 6, w.HWND, ctypes.POINTER(ctypes.c_void_p))(
+                self._uia, hwnd, ctypes.byref(root)), "ElementFromHandle")
+            com._checked(com._method(root, 6, ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(
+                root, 4, self._meet_condition, ctypes.byref(found)), "FindAll")
+            count = ctypes.c_int()
+            com._checked(com._method(found, 3, ctypes.POINTER(ctypes.c_int))(found, ctypes.byref(count)), "Length")
+            elements = []
+            for index in range(count.value):
+                element = ctypes.c_void_p()
+                try:
+                    com._checked(com._method(found, 4, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))(
+                        found, index, ctypes.byref(element)), "GetElement")
+                    name = self._text(element, 23)
+                    if not name:
+                        continue
+                    kind = ctypes.c_int()
+                    com._checked(com._method(element, 21, ctypes.POINTER(ctypes.c_int))(
+                        element, ctypes.byref(kind)), "ControlType")
+                    if kind.value == BUTTON:
+                        elements.append(meet.Element(meet.BUTTON, name))
+                        continue
+                    if not self.names:
+                        continue
+                    rect = w.RECT()
+                    com._checked(com._method(element, 43, ctypes.POINTER(w.RECT))(
+                        element, ctypes.byref(rect)), "BoundingRectangle")
+                    elements.append(meet.Element(meet.TEXT, name, self._text(element, 30),
+                                                 (rect.left, rect.top, rect.right, rect.bottom)))
+                finally:
+                    com._release(element)
+            return meet.page(elements, self._rect(hwnd), dpi=self._user32.GetDpiForWindow(hwnd) or 96)
+        finally:
+            com._release(found)
+            com._release(root)
+
+    def _page(self, hwnd, browser):
+        """(in a call, tiles as (Person, rectangle), title, mute) of a window."""
+        if not browser:
+            meeting, tiles = self._elements(hwnd)
+            return meeting, tiles, self._meeting_title(hwnd) if meeting and self.names else "", callmute.UNKNOWN
+        page = self._meet_page(hwnd)
+        tiles = [(teams.Person(name), rect) for name, rect in page.labels]
+        return page.in_call, tiles, meet.call_title(self._window_text(hwnd)) or "", page.mute
 
     def _elements(self, hwnd):
         root, found = ctypes.c_void_p(), ctypes.c_void_p()
@@ -171,30 +264,14 @@ class Reader(com.Indicator):
                         element, ctypes.byref(rect)), "BoundingRectangle")
                     if rect.right - rect.left >= 60 and rect.bottom - rect.top >= 40:
                         tiles.append((person, (rect.left, rect.top, rect.right, rect.bottom)))
+                except com.ElementGone:
+                    continue        # gone since FindAll: the others are still read
                 finally:
                     com._release(element)
             return meeting, tiles
         finally:
             com._release(found)
             com._release(root)
-
-    def _rect(self, hwnd):
-        rect = w.RECT()
-        if not self._user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-            raise ctypes.WinError(ctypes.get_last_error())
-        return rect.left, rect.top, rect.right, rect.bottom
-
-    def _uncovered(self, hwnd, rect):
-        left, top, right, bottom = rect
-        # Any overlapping top-level window above Teams makes screen fallback unsafe.
-        higher = self._user32.GetWindow(hwnd, 3)  # GW_HWNDPREV
-        while higher:
-            if self._user32.IsWindowVisible(higher) and not self._user32.IsIconic(higher):
-                a, b, c, d = self._rect(higher)
-                if max(left, a) < min(right, c) and max(top, b) < min(bottom, d):
-                    return False
-            higher = self._user32.GetWindow(higher, 3)
-        return True
 
     def _capture(self, hwnd, rect, screen=False):
         left, top, right, bottom = rect
@@ -230,22 +307,27 @@ class Reader(com.Indicator):
     def read(self):
         self.capture_source = "unavailable"
         self.covered = None
-        for hwnd in self._teams_windows():
-            meeting, tiles = self._elements(hwnd)
+        for hwnd, browser in self._call_windows():
+            meeting, tiles, title, mute = self._page(hwnd, browser)
             if not meeting:
                 continue
-            if not getattr(self, "names", True):
-                return Reading("present", meeting=True)
-            title = self._meeting_title(hwnd)
+            call = {"browser": browser, "mute": mute}
+            if not self.names:
+                return Reading("present", meeting=True, **call)
             if self._window != hwnd:
                 self._policy, self._window = CapturePolicy(), hwnd
             if self._user32.IsIconic(hwnd):
                 self._policy = CapturePolicy()
-                return Reading("minimized", title=title)
+                return Reading("minimized", title=title, **call)
             if not self._user32.IsWindowVisible(hwnd) or not tiles:
-                return Reading("unavailable", title=title, meeting=True)
-            remotes = tuple(person.name for person, _rect in tiles if not person.own)
-            people = len(remotes) + any(person.own for person, _rect in tiles)
+                return Reading("unavailable", title=title, meeting=True, **call)
+            if browser:
+                # Meet does not mark the user's own tile: every label counts, once
+                remotes = tuple(dict.fromkeys(person.name for person, _rect in tiles))
+                people = len(remotes)
+            else:
+                remotes = tuple(person.name for person, _rect in tiles if not person.own)
+                people = len(remotes) + any(person.own for person, _rect in tiles)
             remote_names = tuple(dict.fromkeys(remotes))
             rect = self._rect(hwnd)
             printed = self._capture(hwnd, rect)
@@ -254,9 +336,10 @@ class Reader(com.Indicator):
             pixels = self._policy.choose(printed, screen)
             if pixels is None:
                 return Reading("unavailable", people=people, title=title, meeting=True,
-                               tiles=len(tiles), covered=self.covered, remote_names=remote_names)
+                               tiles=len(tiles), covered=self.covered, remote_names=remote_names, **call)
             self.capture_source = "print-window" if pixels is printed else "screen"
             left, top, right, bottom = rect
+            width, height = right - left, bottom - top
             dpi = self._user32.GetDpiForWindow(hwnd)
             active = []
             best_sides = None
@@ -265,7 +348,12 @@ class Reader(com.Indicator):
                 if person.own:
                     continue
                 tile = (math.floor(a - left), math.floor(b - top), math.ceil(c - left), math.ceil(d - top))
-                border = teams.border(pixels, right - left, bottom - top, (right - left) * 4, tile, dpi=dpi)
+                if browser:
+                    # the label's rectangle: Meet's border closes around it
+                    if meet.speaking(pixels, width, height, width * 4, tile, dpi=dpi):
+                        active.append(person.name)
+                    continue
+                border = teams.border(pixels, width, height, width * 4, tile, dpi=dpi)
                 best_sides = (border.sides if best_sides is None else
                               tuple(map(max, best_sides, border.sides)))
                 best_bands = teams.strongest_bands(best_bands, border.bands)
@@ -273,18 +361,13 @@ class Reader(com.Indicator):
                     active.append(person.name)
             return Reading("ready", tuple(dict.fromkeys(active)), people, title, tiles=len(tiles),
                            capture_source=self.capture_source, covered=self.covered, border_sides=best_sides,
-                           border_bands=best_bands if best_sides is not None else None, remote_names=remote_names)
+                           border_bands=best_bands if best_sides is not None else None, remote_names=remote_names,
+                           **call)
         self._policy, self._window = CapturePolicy(), None
         return Reading("no-meeting")
 
     def _meeting_title(self, hwnd) -> str:
-        text = ctypes.create_unicode_buffer(256)
-        read = self._user32.GetWindowTextW
-        read.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
-        read.restype = ctypes.c_int
-        if not read(hwnd, text, len(text)):
-            return ""
-        title = re.split(r"\s+(?:[|–-])\s+(?:Microsoft )?Teams\b", text.value, maxsplit=1,
+        title = re.split(r"\s+(?:[|–-])\s+(?:Microsoft )?Teams\b", self._window_text(hwnd), maxsplit=1,
                          flags=re.IGNORECASE)[0].strip()
         return title if title.casefold() not in {"microsoft teams", "teams", "meeting", "riunione"} else ""
 
@@ -308,7 +391,8 @@ class Reader(com.Indicator):
 
     def close(self):
         com._release(getattr(self, "_true", None))
-        self._true = ctypes.c_void_p()
+        com._release(getattr(self, "_meet_condition", None))
+        self._true, self._meet_condition = ctypes.c_void_p(), ctypes.c_void_p()
         if getattr(self, "_dpi", None):
             self._user32.SetThreadDpiAwarenessContext(self._dpi)
             self._dpi = None
@@ -328,6 +412,9 @@ def follow(told, stop: threading.Event, every=EVERY_S, opener=Reader):
         while not stop.is_set():
             try:
                 reading = reader.read()
+            except com.ElementGone:
+                # the window changed while it was read: a missed reading, the next one is right
+                reading = Reading("unavailable", covered=getattr(reader, "covered", None))
             except OSError as error:
                 complain("reading Teams observations", error)
                 reading = Reading("unavailable", error=True, covered=getattr(reader, "covered", None))

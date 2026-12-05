@@ -38,6 +38,26 @@ class RequestTest(unittest.TestCase):
                          True)
 
 
+class MissingTest(unittest.TestCase):
+    def test_a_custom_model_chosen_needs_the_filter_and_not_fast_and_fast_chosen_needs_fast(self):
+        # the third review: the window asked for Fast where the work does not need it
+        import fake_engines
+
+        from scriba.app import custom_models
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "whisper-it.bin"
+            path.write_bytes(fake_engines.ggml_model())
+            custom = custom_models.from_file(path)
+            engines = fake_engines.FakeBackend(Path(tmp), missing=[models.WHISPER_TURBO])
+            cfg = Config(speakers=False, quality=custom.id, custom_models=[custom.to_json()])
+            self.assertEqual(engines.missing_for(cfg), [])
+            cfg.quality = "turbo"
+            self.assertEqual(engines.missing_for(cfg), [models.WHISPER_TURBO])
+            engines._missing = [models.SILERO_VAD]
+            cfg.quality = custom.id
+            self.assertEqual(engines.missing_for(cfg), [models.SILERO_VAD])
+
+
 class EstimateTest(unittest.TestCase):
     def test_the_estimate_uses_the_speed_kept_for_the_card_that_would_be_used(self):
         with tempfile.TemporaryDirectory() as tmp:

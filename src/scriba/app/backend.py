@@ -16,10 +16,10 @@ import os
 import threading
 from pathlib import Path
 
-from scriba.core import estimate
+from scriba.core import estimate, speech_languages
 from scriba.core.terms import terms_of
 
-from . import jobs, models
+from . import custom_models, jobs, models
 from .config import Config
 
 
@@ -31,10 +31,13 @@ def needed_models() -> list[models.Model]:
 
 
 def request_for(cfg: Config, source: Path, out: Path | None, video: bool) -> jobs.Request:
-    """The work as the settings describe it."""
+    """The work as the settings describe it: the model chosen, Fast when the
+    choice names nothing known."""
     device = cfg.device or cfg.measured_device
-    return jobs.Request(source=Path(source), out=out, language=cfg.speech_language or "it",
-                        model=cfg.quality if cfg.quality in models.WHISPER else "turbo",
+    custom = custom_models.find(cfg.custom_models, cfg.quality)
+    model = custom.id if custom is not None else cfg.quality if cfg.quality in models.WHISPER else "turbo"
+    return jobs.Request(source=Path(source), out=out, language=cfg.speech_language or speech_languages.DEFAULT,
+                        model=model, custom=custom,
                         terms=terms_of(cfg.terms), term_files=tuple(cfg.term_file_list()), speakers=cfg.speakers,
                         speaker_count=cfg.speaker_count or None, diarization_backend=cfg.diarization_backend, video=video and cfg.subtitled_video,
                         cpu=device == "cpu", device="" if device == "cpu" else device,
@@ -52,6 +55,21 @@ class Backend:
 
     def missing(self) -> list[models.Model]:
         return [model for model in needed_models() if not self.has(model)]
+
+    def missing_for(self, cfg: Config) -> list[models.Model]:
+        """The models the work the settings describe cannot do without, and
+        that are not here: what jobs.needed_models says, in this folder (one
+        place for the window and the work). The precise model chosen and
+        missing is said, not replaced by Fast as request() does. Quick, as
+        has(): the voices' set is looked at, not hashed (that is the work's)."""
+        request = request_for(cfg, Path(), None, False)
+        try:
+            wanted = jobs.needed_models(request, self.models_dir, quick=True)
+        except models.ModelError:           # the community voices asked for by name and not ready
+            from dataclasses import replace
+            wanted = [*jobs.needed_models(replace(request, speakers=False), self.models_dir),
+                      *models.community_set().models]
+        return [model for model in dict.fromkeys(wanted) if not self.has(model)]
 
     def has(self, model: models.Model) -> bool:
         spec = models.community_set()
@@ -72,7 +90,7 @@ class Backend:
         """The work as the settings describe it, with the fast model when the
         precise one is chosen and not downloaded."""
         request = request_for(cfg, source, out, video)
-        if not self.has(models.WHISPER[request.model]):
+        if request.custom is None and not self.has(models.WHISPER[request.model]):
             from dataclasses import replace
             request = replace(request, model="turbo")
         return request

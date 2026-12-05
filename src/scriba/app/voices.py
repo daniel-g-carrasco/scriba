@@ -10,7 +10,9 @@ from .task import Failure, check
 from scriba.i18n import _
 
 
-def select(requested, where=None, cancelled=None):
+def select(requested, where=None, cancelled=None, quick=False):
+    """The voice method the work will use. `quick`: the community set
+    looked at (its files and its marker), not hashed: for a window."""
     if requested not in ('auto','community','legacy'):
         raise ValueError('Unknown diarization backend')
     if requested == 'legacy':
@@ -20,7 +22,11 @@ def select(requested, where=None, cancelled=None):
             raise models.ModelError(_("Community voice models are not available yet."), 'unpublished catalogue')
         return 'legacy', ''
     try:
-        models.community_files(where, cancelled)
+        if quick:
+            if not os.environ.get("SCRIBA_DEV_COMMUNITY_DIR") and not models.set_marked(models.community_set(), where):
+                raise models.ModelError(_("The voice model set is incompatible or incomplete."), "not marked")
+        else:
+            models.community_files(where, cancelled)
         return 'community', ''
     except models.ModelError:
         if requested == 'community':

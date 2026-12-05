@@ -16,6 +16,22 @@ from scriba.i18n import _
 
 DATE = r"\d{4}-\d\d-\d\d \d\d-\d\d-\d\d"
 STATE = ".scriba-meeting.json"
+NAMED_IN_TITLE = 3          # more others than this: the first two and how many more
+
+
+def call_title(names: list[str]) -> str:
+    """The title from the others in the call (core/naming.py,
+    participants): "Call with Ada Example, Cora Example and 3 others";
+    "" with nobody."""
+    if not names:
+        return ""
+    if len(names) > NAMED_IN_TITLE:
+        joined = _("{names} and {count} others").format(names=", ".join(names[:2]), count=len(names) - 2)
+    elif len(names) > 1:
+        joined = _("{names} and {last}").format(names=", ".join(names[:-1]), last=names[-1])
+    else:
+        joined = names[0]
+    return _("Call with {name}").format(name=joined)
 
 
 @dataclass(frozen=True)

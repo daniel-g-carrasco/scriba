@@ -72,6 +72,7 @@ def reason_words(reason: str, device: dev.Device, output: dev.Device | None = No
         dev.R_COMMUNICATIONS: _("default for calls"),
         dev.R_DEFAULT: _("the system's default"),
         dev.R_ONLY: _("the only one"),
+        dev.R_HANDS_FREE: _("headset sound at call quality while recording"),
     }.get(reason, reason)
 
 
@@ -463,7 +464,7 @@ class RecordPage(Adw.Bin):
         self.input_side, self.output_side = Side(self, dev.INPUT), Side(self, dev.OUTPUT)
         self.sources.add(self.input_side.row)
         self.sources.add(self.output_side.row)
-        self.teams_row = Adw.ActionRow(use_markup=False, title=_("Names from Teams"), visible=False)
+        self.teams_row = Adw.ActionRow(use_markup=False, title=_("Names from Teams and Meet"), visible=False)
         self.sources.add(self.teams_row)
         page.add(self.sources)
 
@@ -745,9 +746,9 @@ class RecordPage(Adw.Bin):
         self.teams_row.set_visible(bool(status.teams_state))
         teams_state = {
             "ready": _("{n} people seen").format(n=status.teams_people),
-            "minimized": _("Teams minimized: names are not read"),
-            "no-meeting": _("No Teams meeting"),
-            "unavailable": _("Teams picture unavailable: names are not read"),
+            "minimized": _("Call window minimized: names are not read"),
+            "no-meeting": _("No Teams or Meet call"),
+            "unavailable": _("Call picture unavailable: names are not read"),
         }.get(status.teams_state, "")
         if status.teams_state == "ready" and status.teams_without_border >= 5:
             teams_state += " · " + _("no one recognised for {minutes} min").format(minutes=status.teams_without_border)

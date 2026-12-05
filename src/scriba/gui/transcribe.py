@@ -29,25 +29,20 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from scriba import APP_NAME  # noqa: E402
-from scriba.app import cuts, jobs, meeting_folders, models  # noqa: E402
+from scriba.app import cuts, jobs, meeting_folders  # noqa: E402
 from scriba.app.task import Cancelled, Failure  # noqa: E402
-from scriba.core import estimate  # noqa: E402
+from scriba.core import estimate, speech_languages  # noqa: E402
 from scriba.data.timing import clock  # noqa: E402
 from scriba.i18n import _  # noqa: E402
 
 from .style_values import SPACE_XL  # noqa: E402
 from .trim_range import TrimRange  # noqa: E402
-from .ui import choose_folder, documents_folder, escape, recordings_folder, report, run_in_thread  # noqa: E402
+from .ui import (choose_folder, documents_folder, escape, recordings_folder, report, run_in_thread,  # noqa: E402
+                 show_qualities)
 
 CLAMP = 520
 TICK_MS = 250
 MAX_SPEAKERS = 12
-LANGUAGES = ("auto", "it", "en")
-QUALITIES = ("turbo", "large")
-
-
-def language_names() -> list[str]:
-    return [_("Automatic"), _("Italian"), _("English")]
 
 
 def property_row(title: str) -> Adw.ActionRow:
@@ -114,8 +109,9 @@ class TranscribePage(Adw.Bin):
         self.window.page_changed()
 
     def _missing_models(self):
-        wanted = (*self.app.downloads.required, models.WHISPER.get(self.cfg.quality, models.WHISPER_TURBO))
-        return list({model.key: model for model in wanted if not self.backend.has(model)}.values())
+        """The models the work as chosen cannot do without and that are not
+        here: the backend's answer (jobs.needed_models), no rule of the window's."""
+        return self.backend.missing_for(self.cfg)
 
     def _update_model_gate(self):
         missing = self._missing_models()
@@ -229,13 +225,17 @@ class TranscribePage(Adw.Bin):
         page.add(group)
 
         group = Adw.PreferencesGroup(title=escape(_("Transcription")))
-        self.language_row = Adw.ComboRow(use_markup=False, title=_("Language"), model=Gtk.StringList.new(language_names()))
+        self._language_codes = tuple(speech_languages.LANGUAGES)
+        labels = [_(name) for name, _media in speech_languages.LANGUAGES.values()]
+        self.language_row = Adw.ComboRow(use_markup=False, title=_("Language"), enable_search=True,
+                                         model=Gtk.StringList.new(labels))
         self.language_row.connect("notify::selected", lambda r, _p: self._chose(
-            "speech_language", LANGUAGES[r.get_selected()]))
+            "speech_language", self._language_codes[r.get_selected()]))
         group.add(self.language_row)
-        self.quality_row = Adw.ComboRow(use_markup=False, title=_("Quality"),
-                                        model=Gtk.StringList.new([_("Fast"), _("Precise, slower")]))
-        self.quality_row.connect("notify::selected", lambda r, _p: self._chose("quality", QUALITIES[r.get_selected()]))
+        self.quality_row = Adw.ComboRow(use_markup=False, title=_("Quality"))
+        self._qualities: list[str] = []
+        self.quality_row.connect("notify::selected", lambda r, _p: r.get_selected() < len(self._qualities) and
+                                 self._chose("quality", self._qualities[r.get_selected()]))
         group.add(self.quality_row)
         self.video_row = Adw.SwitchRow(use_markup=False, title=_("Video with Subtitles"), visible=False,
                                        subtitle=_("A copy of the video with the subtitles inside (mkv)"))
@@ -306,10 +306,10 @@ class TranscribePage(Adw.Bin):
         cfg = self.cfg
         self._loading = True
         try:
-            self.language_row.set_selected(LANGUAGES.index(cfg.speech_language)
-                                           if cfg.speech_language in LANGUAGES else 1)
+            code = cfg.speech_language if cfg.speech_language in speech_languages.LANGUAGES else speech_languages.DEFAULT
+            self.language_row.set_selected(self._language_codes.index(code))
             self.quality_row.set_visible(True)
-            self.quality_row.set_selected(QUALITIES.index(cfg.quality) if cfg.quality in QUALITIES else 0)
+            self._qualities = show_qualities(self.quality_row, cfg)
             self.voices_row.set_active(cfg.speakers)
             self._load_count()
             self.video_row.set_active(cfg.subtitled_video)

@@ -47,7 +47,7 @@ SPACE_MARGIN = 64 * 2**20   # left free on the disk past the model, so the downl
 # repository the hashes below were read from (11/11/2026)
 _WHISPER_REVISION = "5359861c739e955e79d9a303bcbc70fb988958b1"
 _WESPEAKER_REVISION = "f0c48c298fd835726c27956a5d617bad7115627e"
-_HUGGING_FACE = ("huggingface.co", ".hf.co", ".huggingface.co")
+HUGGING_FACE = ("huggingface.co", ".hf.co", ".huggingface.co")
 
 
 class ModelError(Failure):
@@ -72,13 +72,13 @@ WHISPER_TURBO = Model(
     f"https://huggingface.co/ggerganov/whisper.cpp/resolve/{_WHISPER_REVISION}/ggml-large-v3-turbo-q5_0.bin",
     "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", 574_041_195, "MIT",
     "OpenAI (weights), ggml conversion by the whisper.cpp project", "https://huggingface.co/ggerganov/whisper.cpp",
-    _HUGGING_FACE)
+    HUGGING_FACE)
 WHISPER_LARGE = Model(
     "whisper-large-v3", "ggml-large-v3-q5_0.bin",
     f"https://huggingface.co/ggerganov/whisper.cpp/resolve/{_WHISPER_REVISION}/ggml-large-v3-q5_0.bin",
     "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", 1_081_140_203, "MIT",
     "OpenAI (weights), ggml conversion by the whisper.cpp project", "https://huggingface.co/ggerganov/whisper.cpp",
-    _HUGGING_FACE)
+    HUGGING_FACE)
 SILERO_VAD = Model(
     "silero-vad", "silero_vad_16k_sequence.onnx",
     "https://raw.githubusercontent.com/snakers4/silero-vad/v6.2.3/src/silero_vad/data/silero_vad_16k_sequence.onnx",
@@ -90,7 +90,7 @@ WESPEAKER = Model(
     "voxceleb_resnet34_LM.onnx",
     "7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068", 26_530_309, "CC-BY-4.0",
     "WeSpeaker (trained on VoxCeleb)", "https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM",
-    _HUGGING_FACE)
+    HUGGING_FACE)
 
 CATALOGUE = (WHISPER_TURBO, WHISPER_LARGE, SILERO_VAD, WESPEAKER)
 # the transcription model by the name the command line and the settings use
@@ -188,7 +188,7 @@ def allowed(model: Model, url: str) -> bool:
     return any(host == h or (h.startswith(".") and host.endswith(h)) for h in model.hosts)
 
 
-def _opener(model: Model):
+def guarded_opener(model: Model):
     """urllib's opener, whose redirects stay on the model's hosts."""
     import urllib.request
 
@@ -268,7 +268,7 @@ def download(model: Model, where: str | os.PathLike | None = None, progress: Pro
     request = urllib.request.Request(model.url, headers=headers)
     done = have
     try:
-        with (opener or _opener(model)).open(request, timeout=TIMEOUT) as response:
+        with (opener or guarded_opener(model)).open(request, timeout=TIMEOUT) as response:
             if have and response.status == 206 and _range_start(response) == have:
                 mode = "ab"
             elif response.status == 200:
@@ -340,7 +340,7 @@ def community_set(environ=None) -> ModelSet | None:
         "community-1-" + name, "community-1-r01-" + name,
         (f"https://huggingface.co/daniel-g-c/scriba-models/resolve/{revision}/" + name) if revision else "",
         record["sha256"], record["bytes"], "CC-BY-4.0", "Daniel Grasso (conversion); pyannote, WeSpeaker, BUT Speech@FIT",
-        "https://huggingface.co/daniel-g-c/scriba-models", _HUGGING_FACE)
+        "https://huggingface.co/daniel-g-c/scriba-models", HUGGING_FACE)
         for name, record in RECIPE["files"].items())
     return ModelSet("community-1-r01", items, RECIPE)
 
@@ -400,6 +400,13 @@ def activate_set(spec, where, cancelled=None):
         _verify_set(spec, where, cancelled)
         check(cancelled)
         replace(Path(where) / spec.marker, json.dumps({"recipe_id": spec.recipe["recipe_id"]}))
+
+
+def set_marked(spec, where=None) -> bool:
+    """The set's marker there, with its files of their size: the quick look
+    of the windows (set_ready hashes them)."""
+    where = folder() if where is None else Path(where)
+    return spec is not None and (where / spec.marker).is_file() and not missing(spec.models, where)
 
 
 def set_ready(spec, where, cancelled=None):

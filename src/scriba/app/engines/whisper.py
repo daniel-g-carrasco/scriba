@@ -56,6 +56,7 @@ from pathlib import Path
 from scriba import ENV_PREFIX
 from scriba.app import process
 from scriba.app.task import Failure, Progress, check, tell
+from scriba.core import speech_languages
 from scriba.core.segments import Segment
 from scriba.core.terms import PROMPT_MAX_CHARACTERS, SEPARATOR
 from scriba.i18n import _
@@ -86,7 +87,7 @@ class Device:
 @dataclass(frozen=True)
 class Options:
     model: Path
-    language: str = "it"                # "it", "en", ... or "auto"
+    language: str = speech_languages.DEFAULT
     terms: tuple[str, ...] = ()
     threads: int = 4
     device: Device | None = None        # None: the processor
@@ -464,7 +465,7 @@ class Trial:
 
 
 def benchmark(sample: str | os.PathLike, model: str | os.PathLike, devices: Sequence[Device],
-              workdir: str | os.PathLike, language: str = "it", precise: bool = False,
+              workdir: str | os.PathLike, language: str = speech_languages.DEFAULT, precise: bool = False,
               cancelled: threading.Event | None = None) -> list[Trial]:
     """How fast each card and the processor transcribe `sample` (half a
     minute of 16 kHz mono: the app's own sample of speech, or a piece of a

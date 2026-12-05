@@ -1,8 +1,8 @@
 """The command line: Scriba without a window, for scripts and for the
 colleagues who want trascrivi.py's way of working.
 
-    scriba transcribe <file> [--speakers [N]] [--video] [--language it|en|auto]
-                             [--model turbo|large] [--terms "..."] [--terms-file FILE]...
+    scriba transcribe <file> [--speakers [N]] [--video] [--language CODE]
+                             [--model turbo|large|FILE] [--terms "..."] [--terms-file FILE]...
                              [--out DIR] [--cpu]
     scriba models [--download]
     scriba benchmark [<file>] [--model turbo|large]
@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 
 from scriba import SLUG, __version__
+from scriba.core import speech_languages
 from scriba.core.terms import terms_of  # noqa: F401 (the command line's own, and the tests')
 from scriba.i18n import _, ngettext
 
@@ -49,6 +50,7 @@ def _speaker_count(text: str) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from scriba.app.models import WHISPER          # the catalogue's whisper models (standard library only)
     parser = argparse.ArgumentParser(prog=SLUG, description=_("Transcribe meetings on this computer."))
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True, metavar=_("COMMAND"))
@@ -60,9 +62,11 @@ def build_parser() -> argparse.ArgumentParser:
                             help=_("tell the voices apart; N fixes how many there are"))
     transcribe.add_argument("--diarization-backend", choices=("auto", "community", "legacy"), default="auto")
     transcribe.add_argument("--video", action="store_true", help=_("also a copy of the video with the subtitles inside"))
-    transcribe.add_argument("--language", default="it", choices=("it", "en", "auto"), help=_("the language spoken"))
-    transcribe.add_argument("--model", default="turbo", choices=("turbo", "large"),
-                            help=_("turbo is fast, large is more precise and slower"))
+    transcribe.add_argument("--language", default=speech_languages.DEFAULT, choices=speech_languages.LANGUAGES,
+                            help=_("the language spoken"))
+    transcribe.add_argument("--model", default="turbo", metavar="turbo|large|FILE",
+                            help=_("turbo is fast, large is more precise and slower; or a whisper model of your "
+                                   "own, a ggml file"))
     transcribe.add_argument("--terms", default="", help=_("names and acronyms to write right, separated by commas"))
     transcribe.add_argument("--terms-file", action="append", default=[], type=Path, metavar="FILE",
                             help=_("a file of terms, one a line (lines starting with # left out), read after "
@@ -78,7 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
     bench.add_argument("file", type=Path, nargs="?", default=None,
                        help=_("a recording, 30 seconds of which are used (by default the app's sample of speech, "
                               "whose words are known)"))
-    bench.add_argument("--model", default="turbo", choices=("turbo", "large"))
+    bench.add_argument("--model", default="turbo", choices=tuple(WHISPER))
     record = commands.add_parser("record", help=_("record the microphone and the computer's sound"),
                                  description=_("Record for the seconds given (Ctrl+C stops sooner), with the "
                                                "devices the window would choose by itself, then make the "
@@ -194,9 +198,18 @@ def _say_failure(error) -> int:
 
 
 def transcribe(args) -> int:
-    from scriba.app import jobs, services
+    from scriba.app import custom_models, jobs, models, services
     from scriba.app.task import Cancelled, Failure
-    request = jobs.Request(source=args.file, out=args.out, diarization_backend=args.diarization_backend, language=args.language, model=args.model,
+    custom = None
+    if args.model not in models.WHISPER:
+        try:
+            custom = _in_thread(lambda cancelled: custom_models.from_file(args.model, cancelled))
+        except Cancelled:
+            return CANCELLED
+        except Failure as e:
+            return _say_failure(e)
+    request = jobs.Request(source=args.file, out=args.out, diarization_backend=args.diarization_backend, language=args.language,
+                           model=custom.id if custom is not None else args.model, custom=custom,
                            terms=terms_of(args.terms), term_files=tuple(str(f) for f in args.terms_file),
                            speakers=args.speakers is not None,
                            speaker_count=args.speakers or None, video=args.video, cpu=args.cpu,

@@ -1,0 +1,2888 @@
+# German translation of Scriba.
+msgid ""
+msgstr ""
+"Project-Id-Version: scriba\n"
+"PO-Revision-Date: 2026-12-05 00:00+0100\n"
+"Last-Translator: Scriba contributors\n"
+"Language-Team: German\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: src/scriba/gui/application.py:35
+#, python-brace-format
+msgid "The settings file was damaged: the previous save was used. The damaged file is kept at {path}."
+msgstr "Die Einstellungsdatei war beschädigt. Die vorherige Sicherung wurde verwendet. Die beschädigte Datei bleibt unter {path} erhalten."
+
+#: src/scriba/gui/application.py:38
+#, python-brace-format
+msgid "The settings file was damaged and there was no previous save: the app starts with its defaults. The damaged file is kept at {path}."
+msgstr "Die Einstellungsdatei war beschädigt und es gab keine Sicherung. Die Anwendung startet mit den Standardeinstellungen. Die beschädigte Datei bleibt unter {path} erhalten."
+
+#: src/scriba/gui/application.py:41
+msgid "The settings file was missing: the previous save was used."
+msgstr "Die Einstellungsdatei fehlte. Die vorherige Sicherung wurde verwendet."
+
+#: src/scriba/gui/application.py:43
+#, python-brace-format
+msgid "The settings were saved by a newer version ({version}): what this version does not know is kept untouched."
+msgstr "Die Einstellungen wurden mit einer neueren Version ({version}) gespeichert. Unbekannte Einstellungen bleiben unverändert."
+
+#: src/scriba/gui/application.py:201
+#, python-brace-format
+msgid "The settings could not be saved: {error}"
+msgstr "Einstellungen konnten nicht gespeichert werden: {error}"
+
+#: src/scriba/gui/application.py:247
+#, python-brace-format
+msgid "The check for updates failed: {error}"
+msgstr "Die Suche nach Aktualisierungen ist fehlgeschlagen: {error}"
+
+#: src/scriba/gui/application.py:251
+#, python-brace-format
+msgid "{app} {version} is up to date"
+msgstr "{app} {version} ist aktuell"
+
+#: src/scriba/gui/application.py:256 src/scriba/gui/update_dialog.py:32
+#, python-brace-format
+msgid "{app} {version} is available"
+msgstr "{app} {version} ist verfügbar"
+
+#: src/scriba/gui/window.py:71
+msgid "Update…"
+msgstr "Aktualisieren …"
+
+#: src/scriba/gui/update_dialog.py:22
+msgid "Update Available"
+msgstr "Aktualisierung verfügbar"
+
+#: src/scriba/gui/update_dialog.py:52
+msgid "Later"
+msgstr "Später"
+
+#: src/scriba/gui/update_dialog.py:56
+msgid "Install Update"
+msgstr "Aktualisierung installieren"
+
+#: src/scriba/gui/update_dialog.py:59
+msgid "Open Release Page"
+msgstr "Versionsseite öffnen"
+
+#: src/scriba/gui/update_dialog.py:66
+#, python-brace-format
+msgid "You have version {version}."
+msgstr "Sie verwenden Version {version}."
+
+#: src/scriba/gui/update_dialog.py:70
+#, python-brace-format
+msgid "The download is {size} MB."
+msgstr "Der Download ist {size} MB groß."
+
+#: src/scriba/gui/update_dialog.py:71
+#, python-brace-format
+msgid "{app} closes while the new version is installed, and opens again."
+msgstr "{app} wird bei der Installation der neuen Version geschlossen und anschließend neu gestartet."
+
+#: src/scriba/gui/update_dialog.py:73
+#, python-brace-format
+msgid "{app} {version} Is Available"
+msgstr "{app} {version} ist verfügbar"
+
+#: src/scriba/gui/update_dialog.py:85
+msgid "Release notes in English"
+msgstr "Versionshinweise auf Englisch"
+
+msgid "What Is New"
+msgstr "Neuerungen"
+
+#: src/scriba/gui/update_dialog.py:44
+msgid "Added"
+msgstr "Hinzugefügt"
+
+#: src/scriba/gui/update_dialog.py:44
+msgid "Changed"
+msgstr "Geändert"
+
+#: src/scriba/gui/update_dialog.py:44
+msgid "Fixed"
+msgstr "Korrigiert"
+
+#: src/scriba/gui/update_dialog.py:45
+msgid "Removed"
+msgstr "Entfernt"
+
+#: src/scriba/gui/update_dialog.py:45
+msgid "Security"
+msgstr "Sicherheit"
+
+#: src/scriba/gui/update_dialog.py:45
+msgid "Deprecated"
+msgstr "Veraltet"
+
+#: src/scriba/gui/update_dialog.py:92
+msgid "Release Page"
+msgstr "Versionsseite"
+
+#: src/scriba/gui/update_dialog.py:92
+msgid "This version on GitHub, with its files"
+msgstr "Diese Version mit ihren Dateien auf GitHub"
+
+#: src/scriba/gui/update_dialog.py:157
+#, python-brace-format
+msgid "Downloading: {done} of {total} MB"
+msgstr "Download: {done} von {total} MB"
+
+#: src/scriba/gui/update_dialog.py:124
+msgid "Downloading…"
+msgstr "Wird heruntergeladen …"
+
+#: src/scriba/gui/update_dialog.py:88
+#, python-brace-format
+msgid "Download failed: {error}"
+msgstr "Download fehlgeschlagen: {error}"
+
+#: src/scriba/gui/update_dialog.py:113
+msgid "Starting the installer…"
+msgstr "Installationsprogramm wird gestartet …"
+
+#: src/scriba/gui/update_dialog.py:122
+#, python-brace-format
+msgid "Cannot start the installer: {error}"
+msgstr "Installationsprogramm konnte nicht gestartet werden: {error}"
+
+#: src/scriba/app/updates.py:126 src/scriba/app/updates.py:148
+msgid "unexpected answer from GitHub"
+msgstr "unerwartete Antwort von GitHub"
+
+#: src/scriba/app/updates.py:151
+#, python-brace-format
+msgid "GitHub answered {code}"
+msgstr "GitHub hat mit {code} geantwortet"
+
+#: src/scriba/app/updates.py:231
+msgid "the release gives no checksum for the installer: not downloaded"
+msgstr "keine Prüfsumme für das Installationsprogramm vorhanden: Download abgebrochen"
+
+#: src/scriba/app/updates.py:233
+msgid "the release gives no signature for the installer: not downloaded"
+msgstr "keine Signatur für das Installationsprogramm vorhanden: Download abgebrochen"
+
+#: src/scriba/app/updates.py:245
+msgid "cancelled"
+msgstr "abgebrochen"
+
+#: src/scriba/app/updates.py:250 src/scriba/app/updates.py:259
+msgid "the file downloaded does not match the release: not started"
+msgstr "die heruntergeladene Datei entspricht nicht der veröffentlichten Version und wurde nicht gestartet"
+
+#: src/scriba/app/updates.py:267
+msgid "the installer is not signed by the project: not started"
+msgstr "das Installationsprogramm ist nicht vom Projekt signiert und wurde nicht gestartet"
+
+#: src/scriba/app/updates.py:272
+#, python-brace-format
+msgid "download failed ({code})"
+msgstr "Download fehlgeschlagen ({code})"
+
+#: src/scriba/gui/window.py:60
+msgid "Check for Updates…"
+msgstr "Nach Aktualisierungen suchen …"
+
+#: src/scriba/gui/window.py:61 src/scriba/gui/window.py:236
+msgid "Preferences"
+msgstr "Einstellungen"
+
+#: src/scriba/gui/window.py:62
+#, python-brace-format
+msgid "About {app}"
+msgstr "Info zu {app}"
+
+#: src/scriba/gui/window.py:65
+msgid "Main Menu"
+msgstr "Hauptmenü"
+
+#: src/scriba/gui/window.py:99
+msgid "Files"
+msgstr "Dateien"
+
+#: src/scriba/gui/window.py:111
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#: src/scriba/gui/window.py:241
+msgid "Appearance"
+msgstr "Erscheinungsbild"
+
+#: src/scriba/gui/window.py:242
+msgid "Follow the System"
+msgstr "Systemeinstellung"
+
+#: src/scriba/gui/window.py:242
+msgid "Light"
+msgstr "Hell"
+
+#: src/scriba/gui/window.py:242
+msgid "Dark"
+msgstr "Dunkel"
+
+#: src/scriba/gui/window.py:243
+msgid "Theme"
+msgstr "Thema"
+
+#: src/scriba/gui/window.py:248
+msgid "Desktop language"
+msgstr "Systemsprache"
+
+#: src/scriba/gui/window.py:249
+msgid "Language"
+msgstr "Sprache"
+
+#: src/scriba/gui/window.py:249
+msgid "Applied at the next start"
+msgstr "Gilt ab dem nächsten Start"
+
+#: src/scriba/gui/window.py:257
+msgid "Updates"
+msgstr "Aktualisierungen"
+
+#: src/scriba/gui/preferences.py
+msgid "Check for updates automatically"
+msgstr "Automatisch nach Aktualisierungen suchen"
+
+#: src/scriba/gui/preferences.py
+#, python-brace-format
+msgid "When you open or restore the window, Scriba checks GitHub if the last successful check was at least {minutes} minutes ago."
+msgstr "Beim Öffnen oder Wiederherstellen des Fensters fragt Scriba bei GitHub nach, wenn die letzte erfolgreiche Prüfung mindestens {minutes} Minuten zurückliegt."
+
+#: src/scriba/gui/window.py:287
+msgid "Measuring the space taken by the app's files…"
+msgstr "Speicherbedarf der Anwendungsdateien wird ermittelt …"
+
+#: src/scriba/core/speakers.py:33
+#, python-brace-format
+msgid "Speaker {number}"
+msgstr "Person {number}"
+
+#: src/scriba/data/markdown.py:37
+msgid "probably no speech"
+msgstr "wahrscheinlich keine Sprache"
+
+#: src/scriba/data/markdown.py:38
+msgid "words uncertain"
+msgstr "unsichere Wörter"
+
+#: src/scriba/data/markdown.py:39
+msgid "repeated many times"
+msgstr "häufig wiederholt"
+
+#: src/scriba/data/markdown.py:40
+msgid "doubtful"
+msgstr "unsicher"
+
+#: src/scriba/data/markdown.py:73
+#, python-brace-format
+msgid "Duration: {duration}"
+msgstr "Dauer: {duration}"
+
+#: src/scriba/data/markdown.py:78
+#, python-brace-format
+msgid "language: {language}"
+msgstr "Sprache: {language}"
+
+#: src/scriba/data/markdown.py:80
+#, python-brace-format
+msgid "model: {model} on {device}"
+msgstr "Modell: {model} auf {device}"
+
+#: src/scriba/data/markdown.py:81
+#, python-brace-format
+msgid "model: {model}"
+msgstr "Modell: {model}"
+
+#: src/scriba/data/markdown.py:84
+msgid "none"
+msgstr "keine"
+
+#: src/scriba/data/markdown.py:85
+#, python-brace-format
+msgid "Transcript: {name}"
+msgstr "Transkript: {name}"
+
+#: src/scriba/data/markdown.py:86
+#, python-brace-format
+msgid "File: {path}"
+msgstr "Datei: {path}"
+
+#: src/scriba/data/markdown.py:88
+#, python-brace-format
+msgid "Terms given: {terms}"
+msgstr "Vorgegebene Begriffe: {terms}"
+
+#: src/scriba/data/markdown.py:91
+#, python-brace-format
+msgid "{n} voice"
+msgid_plural "{n} voices"
+msgstr[0] "{n} Stimme"
+msgstr[1] "{n} Stimmen"
+
+#: src/scriba/data/markdown.py:93
+#, python-brace-format
+msgid "Speakers: {count} told apart automatically, with the names given by hand; the attributions are to be checked against the audio."
+msgstr "Sprechende: {count} automatisch unterschieden, mit manuell eingetragenen Namen. Prüfen Sie die Zuordnung anhand der Aufnahme."
+
+#: src/scriba/data/markdown.py:97
+#, python-brace-format
+msgid "Speakers: {count} told apart automatically{engine}, anonymous labels in order of appearance; the names are to be matched by listening. The attributions are to be checked against the audio."
+msgstr "Sprechende: {count} automatisch unterschieden{engine} und in der Reihenfolge ihres ersten Beitrags anonym benannt. Hören Sie die Aufnahme an, um die Stimmen zu identifizieren und die Zuordnung zu prüfen."
+
+#: src/scriba/data/markdown.py:100
+msgid "Automatic transcription: names, acronyms and numbers are to be checked against the audio."
+msgstr "Automatische Transkription: Prüfen Sie Namen, Abkürzungen und Zahlen anhand der Aufnahme."
+
+#: src/scriba/data/markdown.py:102
+msgid "Automatic transcription: who speaks is not told apart; names, acronyms and numbers are to be checked against the audio."
+msgstr "Automatische Transkription ohne Sprechertrennung. Prüfen Sie Namen, Abkürzungen und Zahlen anhand der Aufnahme."
+
+#: src/scriba/data/markdown.py:105
+#, python-brace-format
+msgid "Lines marked {mark} are doubtful (the engine heard no clear speech, was unsure of the words, wrote the same words over and over or more words than fit the time, or the voice was very faint): check them against the audio."
+msgstr "Mit {mark} markierte Zeilen sind unsicher: Die Stimmen waren zu leise, undeutlich oder fehlten, Wörter waren unsicher, wiederholten sich oder passten zeitlich nicht in den Abschnitt. Prüfen Sie die Zeilen anhand der Aufnahme."
+
+#: src/scriba/data/session.py:133
+#, python-brace-format
+msgid "This meeting was saved by a newer version of the app (format {found}; this one reads up to {known}): update the app to open it."
+msgstr "Diese Besprechung wurde mit einer neueren Version gespeichert (Format {found}, diese Version liest bis {known}). Aktualisieren Sie die Anwendung, um die Datei zu öffnen."
+
+#: src/scriba/data/session.py:154
+#, python-brace-format
+msgid "The meeting file could not be read: {reason}"
+msgstr "Besprechungsdatei konnte nicht gelesen werden: {reason}"
+
+#: src/scriba/data/session.py:164
+#, python-brace-format
+msgid "The meeting file is damaged and cannot be opened: {name}"
+msgstr "Die Besprechungsdatei ist beschädigt und kann nicht geöffnet werden: {name}"
+
+#: src/scriba/data/srt.py:118
+msgid "This is not a subtitle file: there is text before the first time line."
+msgstr "Keine Untertiteldatei: Vor der ersten Zeitangabe steht Text."
+
+#: src/scriba/data/srt.py:122
+msgid "This is not a subtitle file: no time line was found."
+msgstr "Keine Untertiteldatei: Es wurde keine Zeitangabe gefunden."
+
+#: src/scriba/data/srt.py:144
+msgid "The subtitle file is not in UTF-8, the only encoding read."
+msgstr "Die Untertiteldatei muss UTF-8-kodiert sein."
+
+#: src/scriba/app/models.py
+msgid "Speech to text, fast (whisper large-v3-turbo)"
+msgstr "Schnelle Transkription (whisper large-v3-turbo)"
+
+#: src/scriba/app/models.py
+msgid "Speech to text, precise and slower (whisper large-v3)"
+msgstr "Genauere, langsamere Transkription (whisper large-v3)"
+
+#: src/scriba/app/models.py
+msgid "Tells the voices apart (WeSpeaker)"
+msgstr "Unterscheidet Stimmen (WeSpeaker)"
+
+#: src/scriba/app/models.py
+#, python-brace-format
+msgid "{n} MB"
+msgstr "{n} MB"
+
+#: src/scriba/app/models.py
+#, python-brace-format
+msgid "The download of {name} was sent to another site ({host}): refused."
+msgstr "Der Download von {name} wurde auf eine andere Website ({host}) umgeleitet und abgelehnt."
+
+#: src/scriba/app/models.py
+#, python-brace-format
+msgid "The download of {name} stopped at {done} of {total}: try again, it goes on from there."
+msgstr "Der Download von {name} wurde bei {done} von {total} unterbrochen. Versuchen Sie es erneut, um ihn fortzusetzen."
+
+#: src/scriba/app/models.py
+#, python-brace-format
+msgid "The address of {name} is not one of its publisher's: refused."
+msgstr "Die Adresse für {name} gehört nicht zu den Adressen des Herausgebers. Download abgelehnt."
+
+#: src/scriba/app/models.py
+#, python-brace-format
+msgid "There is not enough room on the disk for {name}: it needs {needed}, {free} are free."
+msgstr "Nicht genug Speicherplatz für {name}: {needed} erforderlich, {free} verfügbar."
+
+#: src/scriba/app/models.py
+#, python-brace-format
+msgid "The server answered in a way that cannot be read ({code})."
+msgstr "Die Serverantwort konnte nicht gelesen werden ({code})."
+
+#: src/scriba/app/models.py
+#, python-brace-format
+msgid "The download of {name} failed: the server answered {code}."
+msgstr "Download von {name} fehlgeschlagen: Der Server hat mit {code} geantwortet."
+
+#: src/scriba/app/models.py
+#, python-brace-format
+msgid "The file downloaded is not {name} as published (its checksum differs): thrown away."
+msgstr "Die Prüfsumme der heruntergeladenen Datei stimmt nicht mit der für {name} veröffentlichten überein. Die Datei wurde verworfen."
+
+#: src/scriba/app/models.py
+#, python-brace-format
+msgid "The server sends more than {name} weighs ({size}): refused."
+msgstr "Der Server sendet mehr Daten als für {name} angegeben ({size}). Download abgelehnt."
+
+#: src/scriba/app/engines/audio.py
+msgid "The audio prepared for the engines cannot be read."
+msgstr "Die für die Verarbeitung vorbereiteten Audiodaten konnten nicht gelesen werden."
+
+#: src/scriba/app/engines/audio.py
+msgid "The audio prepared for the engines is not 16 kHz mono."
+msgstr "Die für die Verarbeitung vorbereiteten Audiodaten liegen nicht in Mono mit 16 kHz vor."
+
+#: src/scriba/app/engines/ffmpeg.py
+msgid "ffprobe could not be started."
+msgstr "ffprobe konnte nicht gestartet werden."
+
+#: src/scriba/app/engines/ffmpeg.py
+msgid "ffmpeg could not be started."
+msgstr "ffmpeg konnte nicht gestartet werden."
+
+#: src/scriba/app/engines/ffmpeg.py
+msgid "Transcript"
+msgstr "Transkript"
+
+#: src/scriba/app/engines/ffmpeg.py
+msgid "ffmpeg could not make the video with the subtitles."
+msgstr "ffmpeg konnte das Video mit Untertiteln nicht erstellen."
+
+#: src/scriba/app/engines/ffmpeg.py
+#, python-brace-format
+msgid "{program} is missing: Scriba needs it to read audio and video files."
+msgstr "{program} fehlt. Scriba benötigt es zum Lesen von Audio- und Videodateien."
+
+#: src/scriba/app/engines/ffmpeg.py
+#, python-brace-format
+msgid "{name} cannot be read as audio or video."
+msgstr "{name} kann nicht als Audio- oder Videodatei gelesen werden."
+
+#: src/scriba/app/engines/ffmpeg.py
+#, python-brace-format
+msgid "ffmpeg could not read the sound of {name}."
+msgstr "ffmpeg konnte den Ton aus {name} nicht lesen."
+
+#: src/scriba/app/engines/onnx.py
+msgid "The installed onnxruntime is too old for Scriba."
+msgstr "Die installierte Version von onnxruntime ist für Scriba zu alt."
+
+#: src/scriba/app/engines/onnx.py
+msgid "The speech engine (onnxruntime) failed."
+msgstr "Die Sprachverarbeitung (onnxruntime) ist fehlgeschlagen."
+
+#: src/scriba/app/engines/onnx.py
+msgid "onnxruntime is missing: Scriba needs it to find speech and tell the voices apart."
+msgstr "onnxruntime fehlt. Scriba benötigt es, um Sprache zu erkennen und Stimmen zu unterscheiden."
+
+#: src/scriba/app/engines/onnx.py
+msgid "onnxruntime cannot be loaded."
+msgstr "onnxruntime konnte nicht geladen werden."
+
+#: src/scriba/app/engines/whisper.py
+msgid "whisper-cli is missing: Scriba needs it to turn speech into text."
+msgstr "whisper-cli fehlt. Scriba benötigt es zur Transkription."
+
+#: src/scriba/app/engines/whisper.py
+msgid "whisper-cli could not transcribe the audio."
+msgstr "whisper-cli konnte die Audiodaten nicht transkribieren."
+
+#: src/scriba/app/engines/whisper.py
+msgid "whisper-cli could not be started."
+msgstr "whisper-cli konnte nicht gestartet werden."
+
+#: src/scriba/app/engines/whisper.py
+#, python-brace-format
+msgid "The installed whisper-cli is too old for Scriba (it lacks {options})."
+msgstr "Die installierte Version von whisper-cli ist für Scriba zu alt (fehlende Optionen: {options})."
+
+#: src/scriba/__main__.py
+#, python-brace-format
+msgid "without a window: {command} transcribe FILE, {command} models, {command} benchmark [FILE] (each with --help)"
+msgstr "ohne Fenster: {command} transcribe FILE, {command} models, {command} benchmark [FILE] (jeweils mit --help)"
+
+#: src/scriba/app/engines/ffmpeg.py src/scriba/app/jobs.py
+#, python-brace-format
+msgid "{name} has no sound track."
+msgstr "{name} enthält keine Tonspur."
+
+#: src/scriba/app/jobs.py
+msgid "No speech was found in the recording."
+msgstr "In der Aufnahme wurde keine Sprache erkannt."
+
+#. TRANSLATORS: the end of a transcript's file name: <recording>_transcript.md
+#: src/scriba/app/jobs.py
+msgid "transcript"
+msgstr "transkript"
+
+#. TRANSLATORS: the end of the name of the video with subtitles: <recording>_subtitles.mkv
+#: src/scriba/app/jobs.py
+msgid "subtitles"
+msgstr "untertitel"
+
+#: src/scriba/app/jobs.py
+#, python-brace-format
+msgid "{name} is not there."
+msgstr "{name} wurde nicht gefunden."
+
+#: src/scriba/app/jobs.py
+#, python-brace-format
+msgid "Unknown model {model}: turbo or large."
+msgstr "Unbekanntes Modell {model}: Verwenden Sie turbo oder large."
+
+#: src/scriba/app/jobs.py src/scriba/cli.py
+#, python-brace-format
+msgid "Models to download first: {names}."
+msgstr "Zuerst herunterzuladende Modelle: {names}."
+
+#: src/scriba/app/jobs.py
+msgid "The graphics card did not work: the text was made on the processor (slower)."
+msgstr "Die Grafikkarte konnte nicht verwendet werden. Die Transkription wurde auf dem Prozessor erstellt (langsamer)."
+
+#: src/scriba/app/jobs.py
+msgid "The file has no video track: no video with subtitles was made."
+msgstr "Die Datei enthält keine Videospur. Es wurde kein Video mit Untertiteln erstellt."
+
+#: src/scriba/cli.py
+msgid "Reading the audio"
+msgstr "Audiodaten werden gelesen"
+
+#: src/scriba/cli.py
+msgid "Finding the speech"
+msgstr "Sprache wird erkannt"
+
+#: src/scriba/cli.py
+msgid "Transcribing"
+msgstr "Wird transkribiert"
+
+#: src/scriba/cli.py
+msgid "Telling the voices apart"
+msgstr "Stimmen werden unterschieden"
+
+#: src/scriba/cli.py
+msgid "Writing the files"
+msgstr "Dateien werden geschrieben"
+
+#: src/scriba/cli.py
+msgid "Making the video with subtitles"
+msgstr "Video mit Untertiteln wird erstellt"
+
+#: src/scriba/cli.py
+msgid "the number of speakers cannot be negative"
+msgstr "die Anzahl der Sprechenden darf nicht negativ sein"
+
+#: src/scriba/cli.py
+msgid "Transcribe meetings on this computer."
+msgstr "Besprechungen auf diesem Computer transkribieren."
+
+#: src/scriba/cli.py
+msgid "COMMAND"
+msgstr "BEFEHL"
+
+#: src/scriba/cli.py
+msgid "transcribe a recording"
+msgstr "eine Aufnahme transkribieren"
+
+#: src/scriba/cli.py
+msgid "Transcribe a recording: Markdown, plain text and subtitles next to it (or in --out), never over a file that is there."
+msgstr "Eine Aufnahme transkribieren: Markdown, Klartext und Untertitel werden neben der Aufnahme (oder in --out) gespeichert. Vorhandene Dateien bleiben erhalten."
+
+#: src/scriba/cli.py
+msgid "the recording (audio or video)"
+msgstr "die Aufnahme (Audio oder Video)"
+
+#: src/scriba/cli.py
+msgid "tell the voices apart; N fixes how many there are"
+msgstr "Stimmen unterscheiden. N legt ihre Anzahl fest"
+
+#: src/scriba/cli.py
+msgid "also a copy of the video with the subtitles inside"
+msgstr "auch eine Kopie des Videos mit Untertiteln erstellen"
+
+#: src/scriba/cli.py
+msgid "the language spoken"
+msgstr "die gesprochene Sprache"
+
+#: src/scriba/cli.py
+msgid "turbo is fast, large is more precise and slower"
+msgstr "turbo ist schnell, large ist genauer und langsamer"
+
+#: src/scriba/cli.py
+msgid "names and acronyms to write right, separated by commas"
+msgstr "korrekt zu schreibende Namen und Abkürzungen, durch Kommas getrennt"
+
+#: src/scriba/cli.py
+msgid "the folder for the files"
+msgstr "der Zielordner"
+
+#: src/scriba/cli.py
+msgid "work on the processor only"
+msgstr "nur den Prozessor verwenden"
+
+#: src/scriba/cli.py
+msgid "the models: which are there, and their download"
+msgstr "Modelle und deren Installations- und Downloadstatus anzeigen"
+
+#: src/scriba/cli.py
+msgid "download the models that are missing"
+msgstr "fehlende Modelle herunterladen"
+
+#: src/scriba/cli.py
+msgid "how fast each graphics card and the processor transcribe"
+msgstr "Transkriptionsgeschwindigkeit jeder Grafikkarte und des Prozessors messen"
+
+#: src/scriba/cli.py
+msgid "a recording, 30 seconds of which are used (by default the app's sample of speech, whose words are known)"
+msgstr "eine Aufnahme, von der 30 Sekunden verwendet werden (standardmäßig das Sprachbeispiel der Anwendung mit bekanntem Wortlaut)"
+
+#: src/scriba/cli.py
+#, python-brace-format
+msgid "{duration:.0f} s of audio in {total:.0f} s ({speed:.1f} times real time), on {device}"
+msgstr "{duration:.0f} s Audiomaterial in {total:.0f} s ({speed:.1f}-fache Echtzeit), auf {device}"
+
+#: src/scriba/cli.py
+msgid "processor"
+msgstr "Prozessor"
+
+#: src/scriba/cli.py
+#, python-brace-format
+msgid "Error: {reason}"
+msgstr "Fehler: {reason}"
+
+#: src/scriba/cli.py
+msgid "Cancelled: no file is left half written."
+msgstr "Abgebrochen. Es wurden keine unvollständigen Dateien behalten."
+
+#: src/scriba/cli.py
+#, python-brace-format
+msgid "Models folder: {path}"
+msgstr "Modellordner: {path}"
+
+#: src/scriba/cli.py
+#, python-brace-format
+msgid "Downloading {name}..."
+msgstr "{name} wird heruntergeladen …"
+
+#: src/scriba/cli.py
+msgid "Cancelled: the part downloaded is kept and the next download goes on from there."
+msgstr "Abgebrochen. Der bereits heruntergeladene Teil bleibt erhalten. Der Download wird dort fortgesetzt."
+
+#: src/scriba/cli.py
+msgid "Stopping..."
+msgstr "Wird angehalten …"
+
+#: src/scriba/cli.py
+#, python-brace-format
+msgid "{where}: {speed:.1f} times real time (first copy {first:.1f} s)"
+msgstr "{where}: {speed:.1f}-fache Echtzeit (erste Kopie {first:.1f} s)"
+
+#: src/scriba/cli.py
+msgid "loading the model"
+msgstr "Modell wird geladen"
+
+#: src/scriba/data/markdown.py
+msgid "voice very faint"
+msgstr "sehr leise Stimme"
+
+#: src/scriba/data/markdown.py
+msgid "too much text for its length"
+msgstr "zu viel Text für die Dauer"
+
+#: src/scriba/gui/result.py
+#, python-brace-format
+msgid "{percent}% of the text is doubtful: listen to the recording again before relying on it"
+msgstr "{percent} % des Textes sind unsicher. Hören Sie die Aufnahme erneut an, bevor Sie sich darauf verlassen."
+
+#: src/scriba/data/markdown.py
+#, python-brace-format
+msgid "Warning: {percent}% of the text is doubtful (marked {mark}): the engine may have invented or repeated words. Listen to the recording again before relying on this transcript."
+msgstr "Achtung: {percent} % des Textes sind unsicher (mit {mark} markiert). Die Software kann Wörter erfunden oder wiederholt haben. Hören Sie die Aufnahme erneut an, bevor Sie sich auf dieses Transkript verlassen."
+
+#: src/scriba/__main__.py
+#, python-brace-format
+msgid "usage: {command} [RECORDING]"
+msgstr "Aufruf: {command} [AUFNAHME]"
+
+#: src/scriba/app/jobs.py
+msgid "names"
+msgstr "namen"
+
+#: src/scriba/app/jobs.py
+msgid "Give a name to at least one voice first."
+msgstr "Geben Sie zuerst mindestens einer Stimme einen Namen."
+
+#: src/scriba/app/jobs.py
+msgid "This transcript cannot be saved again."
+msgstr "Dieses Transkript kann nicht erneut gespeichert werden."
+
+#: src/scriba/app/jobs.py
+#, python-brace-format
+msgid "The link to the original file could not be made ({reason}): it is at {path}."
+msgstr "Der Link zur Originaldatei konnte nicht erstellt werden ({reason}). Sie liegt unter {path}."
+
+#: src/scriba/app/jobs.py
+msgid "Previous revisions"
+msgstr "Vorherige Versionen"
+
+#: src/scriba/app/jobs.py
+#, python-brace-format
+msgid "The previous transcript could not be moved to “{folder}” ({reason}): the new one is next to it, under another name."
+msgstr "Das vorherige Transkript konnte nicht nach »{folder}« verschoben werden ({reason}). Das neue liegt daneben unter einem anderen Namen."
+
+#: src/scriba/app/jobs.py
+msgid "The recording is too short to test the graphics cards on."
+msgstr "Die Aufnahme ist für den Grafikkartentest zu kurz."
+
+#: src/scriba/app/jobs.py
+msgid "whisper did not work on any graphics card nor on the processor."
+msgstr "Whisper lief weder auf einer Grafikkarte noch auf dem Prozessor."
+
+#: src/scriba/core/estimate.py
+msgid "less than a minute"
+msgstr "weniger als eine Minute"
+
+#: src/scriba/core/estimate.py
+#, python-brace-format
+msgid "about {n} minute"
+msgid_plural "about {n} minutes"
+msgstr[0] "etwa {n} Minute"
+msgstr[1] "etwa {n} Minuten"
+
+#: src/scriba/core/estimate.py
+#, python-brace-format
+msgid "about {hours} h {minutes:02d} min"
+msgstr "etwa {hours} h {minutes:02d} min"
+
+#: src/scriba/core/estimate.py
+#, python-brace-format
+msgid "{s} s"
+msgstr "{s} s"
+
+#: src/scriba/core/estimate.py
+#, python-brace-format
+msgid "{m} min {s:02d} s"
+msgstr "{m} min {s:02d} s"
+
+#: src/scriba/core/estimate.py
+#, python-brace-format
+msgid "{h} h {m:02d} min"
+msgstr "{h} h {m:02d} min"
+
+#: src/scriba/gui/application.py
+#, python-brace-format
+msgid "One recording at a time: {name} is open."
+msgstr "Es kann nur eine Aufnahme gleichzeitig geöffnet sein. {name} ist geöffnet."
+
+#: src/scriba/gui/models_page.py src/scriba/gui/preferences.py
+msgid "Download"
+msgstr "Herunterladen"
+
+#: src/scriba/gui/models_page.py
+msgid "Downloaded"
+msgstr "Heruntergeladen"
+
+#: src/scriba/gui/models_page.py
+#, python-brace-format
+msgid "{done} of {total}"
+msgstr "{done} von {total}"
+
+#: src/scriba/gui/models_page.py src/scriba/gui/transcribe.py
+msgid "Stopping…"
+msgstr "Wird angehalten …"
+
+#: src/scriba/gui/models_page.py
+msgid "Try Again"
+msgstr "Erneut versuchen"
+
+#: src/scriba/gui/preferences.py src/scriba/gui/transcribe.py
+msgid "Transcription"
+msgstr "Transkription"
+
+#: src/scriba/gui/preferences.py src/scriba/gui/transcribe.py
+msgid "Graphics Card"
+msgstr "Grafikkarte"
+
+#: src/scriba/gui/preferences.py
+msgid "Usual Quality"
+msgstr "Standardqualität"
+
+#: src/scriba/gui/preferences.py src/scriba/gui/transcribe.py
+msgid "Fast"
+msgstr "Schnell"
+
+#: src/scriba/gui/preferences.py src/scriba/gui/transcribe.py
+msgid "Precise, slower"
+msgstr "Genauer, langsamer"
+
+#: src/scriba/gui/preferences.py
+msgid "Usual Folder for the Files"
+msgstr "Standard-Ausgabeordner"
+
+#: src/scriba/gui/preferences.py
+msgid "Next to the Recording"
+msgstr "Neben der Aufnahme"
+
+#: src/scriba/gui/preferences.py src/scriba/gui/transcribe.py
+msgid "Choose a Folder…"
+msgstr "Ordner auswählen …"
+
+#: src/scriba/gui/preferences.py
+msgid "Choose the Usual Folder for the Files"
+msgstr "Standard-Ausgabeordner auswählen"
+
+#: src/scriba/gui/preferences.py
+msgid "Files Kept Elsewhere"
+msgstr "Dateien aus anderen Ordnern"
+
+#: src/scriba/gui/preferences.py
+msgid "The transcripts of a file outside the folder for the recordings, when no usual folder is chosen: in a folder of their own there, with a link to the file, or next to it"
+msgstr "Für Dateien außerhalb des Aufnahmeordners ohne gewählten Standard-Ausgabeordner: Transkripte in einem eigenen Ordner mit Link zur Originaldatei oder daneben speichern."
+
+#: src/scriba/gui/preferences.py
+msgid "In Scriba’s Folder"
+msgstr "Im Scriba-Ordner"
+
+#: src/scriba/gui/preferences.py
+msgid "Next to the Original File"
+msgstr "Neben der Originaldatei"
+
+#: src/scriba/gui/preferences.py src/scriba/gui/transcribe.py
+msgid "Automatic"
+msgstr "Automatisch"
+
+#: src/scriba/gui/preferences.py
+#, python-brace-format
+msgid "{name} (not found)"
+msgstr "{name} (nicht gefunden)"
+
+#: src/scriba/gui/preferences.py
+msgid "Processor Only"
+msgstr "Nur Prozessor"
+
+#: src/scriba/gui/preferences.py
+msgid "the processor"
+msgstr "der Prozessor"
+
+#: src/scriba/gui/preferences.py
+msgid "the card with memory of its own, until the test"
+msgstr "die Karte mit eigenem Speicher bis zum Test"
+
+#: src/scriba/gui/preferences.py
+#, python-brace-format
+msgid "Automatic uses the fastest in the test: {now}"
+msgstr "Die Automatik verwendet das schnellste Gerät im Test: {now}"
+
+#: src/scriba/gui/preferences.py
+msgid "Next to the recording (the documents folder for a recording on a server)"
+msgstr "Neben der Aufnahme (bei einer Aufnahme auf einem Server im Dokumentenordner)"
+
+#: src/scriba/gui/preferences.py
+msgid "Transcribes recordings of meetings on your own computer, with speakers and subtitles. Nothing leaves the computer: the models are downloaded once, and checked."
+msgstr "Transkribiert Besprechungen auf Ihrem Computer, trennt Stimmen und erstellt Untertitel. Die Verarbeitung bleibt auf Ihrem Computer. Die Modelle werden einmalig heruntergeladen und geprüft."
+
+#: src/scriba/gui/result.py
+msgid "Transcript (Markdown)"
+msgstr "Transkript (Markdown)"
+
+#: src/scriba/gui/result.py
+msgid "Transcript (plain text)"
+msgstr "Transkript (Klartext)"
+
+#: src/scriba/gui/result.py
+msgid "Subtitles"
+msgstr "Untertitel"
+
+#: src/scriba/gui/result.py
+msgid "Video with subtitles"
+msgstr "Video mit Untertiteln"
+
+#: src/scriba/gui/result.py
+msgid "Transcript with the names (Markdown)"
+msgstr "Transkript mit Namen (Markdown)"
+
+#: src/scriba/gui/result.py
+msgid "Transcript with the names (plain text)"
+msgstr "Transkript mit Namen (Klartext)"
+
+#: src/scriba/gui/result.py
+msgid "Subtitles with the names"
+msgstr "Untertitel mit Namen"
+
+#: src/scriba/gui/result.py
+msgid "on the processor"
+msgstr "auf dem Prozessor"
+
+#: src/scriba/gui/result.py
+#, python-brace-format
+msgid "on {device}"
+msgstr "auf {device}"
+
+#: src/scriba/gui/result.py
+#, python-brace-format
+msgid "Written in {folder}"
+msgstr "Gespeichert in {folder}"
+
+#: src/scriba/gui/result.py
+msgid "New Transcription"
+msgstr "Neue Transkription"
+
+#: src/scriba/gui/result.py
+#, python-brace-format
+msgid "{duration} of audio in {time}"
+msgstr "{duration} Audiomaterial in {time}"
+
+#: src/scriba/gui/result.py
+#, python-brace-format
+msgid "{n} doubtful line"
+msgid_plural "{n} doubtful lines"
+msgstr[0] "{n} unsichere Zeile"
+msgstr[1] "{n} unsichere Zeilen"
+
+#: src/scriba/gui/result.py
+msgid "no doubtful line"
+msgstr "keine unsichere Zeile"
+
+#: src/scriba/gui/result.py
+msgid "Transcript Ready"
+msgstr "Transkript fertig"
+
+#: src/scriba/gui/result.py
+msgid "Doubtful lines are marked (?) in the files and faded here: the engine was unsure of them. Check them against the audio."
+msgstr "Unsichere Zeilen sind in den Dateien mit (?) gekennzeichnet und hier abgeblendet. Prüfen Sie sie anhand der Aufnahme."
+
+#: src/scriba/gui/result.py
+msgid "Open"
+msgstr "Öffnen"
+
+#: src/scriba/gui/result.py
+msgid "Show in Folder"
+msgstr "Im Ordner anzeigen"
+
+#: src/scriba/gui/result.py
+msgid "Voices"
+msgstr "Stimmen"
+
+#: src/scriba/gui/result.py
+#, python-brace-format
+msgid "{voice}: {n} lines, the first at {time}"
+msgstr "{voice}: {n} Zeilen, die erste bei {time}"
+
+#: src/scriba/gui/result.py
+#, python-brace-format
+msgid "{voice}: 1 line, at {time}"
+msgstr "{voice}: 1 Zeile bei {time}"
+
+#: src/scriba/gui/result.py
+#, python-brace-format
+msgid "Listen from {time}"
+msgstr "Ab {time} anhören"
+
+#: src/scriba/gui/result.py
+msgid "Save with the Names"
+msgstr "Mit Namen speichern"
+
+#: src/scriba/gui/result.py
+#, python-brace-format
+msgid "This recording cannot be played here ({error}): the times are in the text."
+msgstr "Diese Aufnahme kann hier nicht abgespielt werden ({error}). Die Zeitangaben stehen im Text."
+
+#: src/scriba/gui/result.py
+msgid "Text"
+msgstr "Text"
+
+#: src/scriba/gui/result.py
+msgid "Read the Whole Transcript"
+msgstr "Ganzes Transkript lesen"
+
+#: src/scriba/gui/transcript.py
+msgid "Full Transcript"
+msgstr "Vollständiges Transkript"
+
+#: src/scriba/gui/transcribe.py
+msgid "Italian"
+msgstr "Italienisch"
+
+#: src/scriba/gui/transcribe.py
+msgid "English"
+msgstr "Englisch"
+
+#: src/scriba/gui/transcribe.py
+msgid "The models are ready: open a recording to transcribe it."
+msgstr "Die Modelle sind bereit. Öffnen Sie eine Aufnahme zum Transkribieren."
+
+#: src/scriba/gui/transcribe.py
+msgid "Transcribe a Recording"
+msgstr "Aufnahme transkribieren"
+
+#: src/scriba/gui/transcribe.py
+msgid "Open an audio or video file, or drop it here: a Teams mp4, an OBS mkv, a phone's m4a, an mp3 or a wav. Nothing leaves this computer."
+msgstr "Öffnen Sie eine Audio- oder Videodatei, oder ziehen Sie sie hierher: eine MP4-Datei aus Teams, eine MKV-Datei aus OBS, eine M4A-Datei vom Telefon, eine MP3- oder eine WAV-Datei. Die Verarbeitung bleibt auf diesem Computer."
+
+#: src/scriba/gui/transcribe.py
+msgid "Open…"
+msgstr "Öffnen …"
+
+#: src/scriba/gui/transcribe.py
+msgid "Open Another Recording…"
+msgstr "Weitere Aufnahme öffnen …"
+
+#: src/scriba/gui/transcribe.py
+msgid "Expected Time"
+msgstr "Geschätzte Dauer"
+
+#: src/scriba/gui/transcribe.py
+msgid "Quality"
+msgstr "Qualität"
+
+#: src/scriba/gui/transcribe.py
+msgid "Tell the Voices Apart"
+msgstr "Stimmen unterscheiden"
+
+#: src/scriba/gui/transcribe.py
+msgid "Speaker 1, 2, 3…: the names are given afterwards"
+msgstr "Person 1, 2, 3 … Sie können später Namen vergeben"
+
+#: src/scriba/gui/transcribe.py
+msgid "How Many People"
+msgstr "Anzahl der Personen"
+
+#: src/scriba/gui/transcribe.py
+msgid "If you know how many, the voices come out better"
+msgstr "Geben Sie die Anzahl an, falls bekannt. So lassen sich die Stimmen besser unterscheiden."
+
+#: src/scriba/gui/transcribe.py
+msgid "Video with Subtitles"
+msgstr "Video mit Untertiteln"
+
+#: src/scriba/gui/transcribe.py
+msgid "A copy of the video with the subtitles inside (mkv)"
+msgstr "Eine Kopie des Videos mit eingebetteten Untertiteln (MKV)"
+
+#: src/scriba/gui/transcribe.py
+msgid "Terms and Names"
+msgstr "Begriffe und Namen"
+
+#: src/scriba/gui/transcribe.py
+msgid "Terms, separated by commas"
+msgstr "Begriffe durch Kommas getrennt"
+
+#: src/scriba/gui/transcribe.py
+msgid "Folder for the Files"
+msgstr "Ausgabeordner"
+
+#: src/scriba/gui/transcribe.py
+msgid "Back to the Usual Folder"
+msgstr "Standardordner wiederherstellen"
+
+#: src/scriba/gui/transcribe.py
+msgid "Choose the Folder for the Files"
+msgstr "Ausgabeordner auswählen"
+
+#: src/scriba/gui/transcribe.py src/scriba/gui/window.py
+msgid "Transcribe"
+msgstr "Transkribieren"
+
+#: src/scriba/gui/transcribe.py src/scriba/gui/window.py
+msgid "A transcription is in progress: cancel it first."
+msgstr "Eine Transkription läuft bereits. Brechen Sie sie zuerst ab."
+
+#: src/scriba/gui/transcribe.py
+#, python-brace-format
+msgid "“{name}” is not a file that can be transcribed."
+msgstr "Die Datei »{name}« kann nicht transkribiert werden."
+
+#: src/scriba/gui/transcribe.py
+msgid "Reading the recording…"
+msgstr "Aufnahme wird gelesen …"
+
+#: src/scriba/gui/transcribe.py
+#, python-brace-format
+msgid "The recording cannot be read: {error}"
+msgstr "Aufnahme konnte nicht gelesen werden: {error}"
+
+#: src/scriba/gui/transcribe.py
+msgid "video"
+msgstr "Video"
+
+#: src/scriba/gui/transcribe.py
+msgid "audio"
+msgstr "Audio"
+
+#: src/scriba/gui/transcribe.py
+#, python-brace-format
+msgid "{about} for {duration} of audio"
+msgstr "{about} für {duration} Audiomaterial"
+
+#: src/scriba/gui/transcribe.py
+msgid "Testing the graphics cards on a sample of speech, to choose the fastest that writes it right…"
+msgstr "Grafikkarten werden anhand eines Sprachbeispiels getestet, um die schnellste mit korrekter Transkription zu finden …"
+
+#: src/scriba/gui/transcribe.py
+#, python-brace-format
+msgid "The test of the graphics cards failed: {reason}"
+msgstr "Der Grafikkartentest ist fehlgeschlagen: {reason}"
+
+#: src/scriba/gui/transcribe.py
+msgid "Not tested yet: the test runs once the models are there."
+msgstr "Der Test startet, sobald die Modelle verfügbar sind."
+
+#: src/scriba/gui/transcribe.py
+#, python-brace-format
+msgid "We will use the processor: an hour of audio in {about}."
+msgstr "Der Prozessor wird verwendet: eine Stunde Audiomaterial in {about}."
+
+#: src/scriba/gui/transcribe.py
+#, python-brace-format
+msgid "We will use the {card}: an hour of audio in {about}."
+msgstr "Verwendete Karte: {card}, eine Stunde Audiomaterial in {about}."
+
+#: src/scriba/gui/transcribe.py
+msgid "(chosen in the preferences)"
+msgstr "(in den Einstellungen ausgewählt)"
+
+#: src/scriba/gui/transcribe.py
+#, python-brace-format
+msgid "Transcribing {name}"
+msgstr "{name} wird transkribiert"
+
+#: src/scriba/gui/transcribe.py
+msgid "Starting…"
+msgstr "Wird gestartet …"
+
+#: src/scriba/gui/transcribe.py
+msgid "Not needed"
+msgstr "Nicht erforderlich"
+
+#: src/scriba/gui/transcribe.py
+msgid "Loading the model"
+msgstr "Modell wird geladen"
+
+#: src/scriba/gui/transcribe.py
+#, python-brace-format
+msgid "{step}: {about} to go"
+msgstr "{step}: noch {about}"
+
+#: src/scriba/gui/transcribe.py
+msgid "Cancelled: no file was written."
+msgstr "Abgebrochen. Es wurde keine Datei geschrieben."
+
+#: src/scriba/gui/transcribe.py
+#, python-brace-format
+msgid "Something went wrong: {error}"
+msgstr "Ein Fehler ist aufgetreten: {error}"
+
+#: src/scriba/gui/transcribe.py
+msgid "Could Not Transcribe"
+msgstr "Transkription fehlgeschlagen"
+
+#: src/scriba/gui/transcribe.py
+msgid "Back"
+msgstr "Zurück"
+
+#: src/scriba/gui/window.py
+msgid "Only a file on this computer can be transcribed."
+msgstr "Nur Dateien auf diesem Computer können transkribiert werden."
+
+#: src/scriba/gui/window.py
+msgid "Open a Recording"
+msgstr "Aufnahme öffnen"
+
+#: src/scriba/gui/window.py
+msgid "All files"
+msgstr "Alle Dateien"
+
+#: src/scriba/gui/window.py
+msgid "Keep Working"
+msgstr "Weiterarbeiten"
+
+#: src/scriba/app/engines/ffmpeg.py
+msgid "ffmpeg could not measure the loudness of {name}."
+msgstr "ffmpeg konnte die Lautheit von {name} nicht messen."
+
+#: src/scriba/app/jobs.py
+msgid "together"
+msgstr "zusammen"
+
+#: src/scriba/app/recorder.py
+msgid "The disk is almost full: the recording was stopped and its files closed."
+msgstr "Der Datenträger ist fast voll. Die Aufnahme wurde beendet und die Dateien wurden geschlossen."
+
+#: src/scriba/app/recorder.py
+msgid "Nothing to record: switch on the microphone or the computer's sound."
+msgstr "Es gibt nichts aufzunehmen. Aktivieren Sie das Mikrofon oder den Computerton."
+
+#: src/scriba/app/recorder.py
+msgid "There is not enough room on the disk for ten minutes of recording."
+msgstr "Der Speicherplatz reicht nicht für zehn Minuten Aufnahme."
+
+#: src/scriba/app/recorder.py
+msgid "GStreamer's {element} is missing: Scriba needs it to record."
+msgstr "Das GStreamer-Element {element} fehlt. Scriba benötigt es zum Aufnehmen."
+
+#: src/scriba/app/recorder.py
+msgid "Windows does not list its sound devices."
+msgstr "Windows listet keine Audiogeräte auf."
+
+#: src/scriba/app/recorder.py
+msgid "The recording could not be set up."
+msgstr "Die Aufnahme konnte nicht vorbereitet werden."
+
+#: src/scriba/app/recorder.py
+msgid "The device cannot be opened."
+msgstr "Das Gerät kann nicht geöffnet werden."
+
+#: src/scriba/app/recorder.py
+msgid "The recording could not start: {reason}"
+msgstr "Aufnahme konnte nicht gestartet werden: {reason}"
+
+#: src/scriba/app/recorder.py
+msgid "The recording stopped: {reason}"
+msgstr "Aufnahme angehalten: {reason}"
+
+#: src/scriba/app/recording.py
+msgid "recording"
+msgstr "aufnahme"
+
+#: src/scriba/app/recording.py
+msgid "microphone"
+msgstr "mikrofon"
+
+#: src/scriba/app/recording.py
+msgid "output"
+msgstr "ausgabe"
+
+#: src/scriba/app/recording.py
+msgid "The tracks could not be joined in one file."
+msgstr "Die Spuren konnten nicht in einer Datei zusammengeführt werden."
+
+#: src/scriba/app/recording.py
+msgid "The mix to listen to could not be made."
+msgstr "Der Hörmix konnte nicht erstellt werden."
+
+#: src/scriba/app/recording.py
+msgid "Nothing was heard on any track: the recording is kept as it is."
+msgstr "Auf keiner Spur wurde Ton erkannt. Die Aufnahme bleibt unverändert erhalten."
+
+#: src/scriba/app/recording.py
+msgid "Nothing was recorded."
+msgstr "Es wurde nichts aufgenommen."
+
+#: src/scriba/app/recording.py
+msgid "Microphone: {device}"
+msgstr "Mikrofon: {device}"
+
+#: src/scriba/app/recording.py
+msgid "Output: {device}"
+msgstr "Ausgabe: {device}"
+
+#: src/scriba/app/recording.py
+msgid "{device}: silent from start to end, not kept."
+msgstr "{device}: durchgehend stumm, wurde nicht übernommen."
+
+#: src/scriba/app/recording.py
+msgid "{folder} is one of Scriba's own folders: an update could take the recordings away. Choose a folder of yours."
+msgstr "{folder} ist ein Ordner von Scriba. Bei einer Aktualisierung könnten Ihre Aufnahmen verloren gehen. Wählen Sie einen eigenen Ordner."
+
+#: src/scriba/app/recording.py
+msgid "{reason} The tracks are kept as separate files."
+msgstr "{reason} Die Spuren bleiben als einzelne Dateien erhalten."
+
+#: src/scriba/app/recording.py
+msgid "{name} could not be removed ({error}): its sound is in {joined} as well."
+msgstr "{name} konnte nicht entfernt werden ({error}). Der Ton ist auch in {joined} enthalten."
+
+#: src/scriba/cli.py
+msgid "bring each track to the same loudness (EBU R128) before the engines hear it (off: on faint recordings whisper invented more)"
+msgstr "Die Lautheit der Spuren vor der Verarbeitung angleichen (EBU R128). Standardmäßig aus, weil Whisper bei leisen Aufnahmen mehr Wörter erfand"
+
+#: src/scriba/gui/preferences.py
+msgid "Recording"
+msgstr "Aufnahme"
+
+#: src/scriba/gui/preferences.py
+msgid "Folder for the Recordings"
+msgstr "Aufnahmeordner"
+
+#: src/scriba/gui/preferences.py
+msgid "Choose the Folder for the Recordings"
+msgstr "Aufnahmeordner auswählen"
+
+#: src/scriba/gui/record.py
+msgid "Microphone clipping (0 dB). Lower its level."
+msgstr "Das Mikrofon übersteuert (0 dB). Senken Sie den Pegel."
+
+#: src/scriba/gui/record.py
+msgid "default"
+msgstr "Standard"
+
+#: src/scriba/gui/record.py
+msgid "default for calls"
+msgstr "Standard für Anrufe"
+
+#: src/scriba/gui/record.py
+msgid "No computer sound for {seconds:.0f} s."
+msgstr "Seit {seconds:.0f} s kein Computerton."
+
+#: src/scriba/gui/record.py
+msgid "The app chooses the device where the call is"
+msgstr "Die Anwendung wählt das für den Anruf verwendete Gerät"
+
+#: src/scriba/gui/record.py
+msgid "Record"
+msgstr "Aufnehmen"
+
+#: src/scriba/gui/record.py
+msgid "Pause"
+msgstr "Pausieren"
+
+#: src/scriba/gui/record.py
+msgid "Stop"
+msgstr "Stoppen"
+
+#: src/scriba/gui/record.py
+msgid "Press the button to record: nothing starts by itself."
+msgstr "Drücken Sie zum Aufnehmen die Taste. Die Aufnahme startet erst dann."
+
+#: src/scriba/gui/record.py
+msgid "Recording in progress"
+msgstr "Aufnahme läuft"
+
+#: src/scriba/gui/record.py
+msgid "Paused"
+msgstr "Pausiert"
+
+#: src/scriba/gui/record.py
+msgid "Closing the files…"
+msgstr "Dateien werden geschlossen …"
+
+#: src/scriba/gui/record.py
+msgid "Stopped"
+msgstr "Angehalten"
+
+#: src/scriba/gui/record.py
+msgid "Go On"
+msgstr "Fortsetzen"
+
+#: src/scriba/gui/record.py
+msgid "sound playing now"
+msgstr "gibt gerade Ton wieder"
+
+#: src/scriba/gui/record.py
+msgid "hears you loudest"
+msgstr "erfasst Ihre Stimme am lautesten"
+
+#: src/scriba/gui/record.py
+msgid "the system's default"
+msgstr "Systemstandard"
+
+#: src/scriba/gui/record.py
+msgid "the only one"
+msgstr "einziges Gerät"
+
+#: src/scriba/gui/record.py
+msgid "headset sound at call quality while recording"
+msgstr "Headset-Ton in Gesprächsqualität während der Aufnahme"
+
+#: src/scriba/gui/record.py
+msgid "Low microphone level ({level:.0f} dB)."
+msgstr "Niedriger Mikrofonpegel ({level:.0f} dB)."
+
+#: src/scriba/gui/record.py
+msgid "No device found"
+msgstr "Kein Gerät gefunden"
+
+#: src/scriba/gui/record.py
+msgid "Looking for the devices…"
+msgstr "Geräte werden gesucht …"
+
+#: src/scriba/gui/record.py
+msgid "Not recorded"
+msgstr "Nicht aufgenommen"
+
+#: src/scriba/gui/record.py
+msgid "Recording Is Not Possible Here"
+msgstr "Aufnahme hier nicht möglich"
+
+#: src/scriba/gui/record.py
+msgid "What Is Recorded"
+msgstr "Aufnahmequellen"
+
+#: src/scriba/gui/record.py
+msgid "Open the Folder"
+msgstr "Ordner öffnen"
+
+#: src/scriba/gui/record.py
+msgid "Switch on the microphone or the computer's sound to record."
+msgstr "Aktivieren Sie das Mikrofon oder den Computerton, um aufzunehmen."
+
+#: src/scriba/gui/record.py
+msgid "Microphone: your voice"
+msgstr "Mikrofon: Ihre Stimme"
+
+#: src/scriba/gui/record.py
+msgid "Computer sound: the others"
+msgstr "Computerton: die anderen Stimmen"
+
+#: src/scriba/gui/record.py
+msgid "in use by {programs}"
+msgstr "von {programs} verwendet"
+
+#: src/scriba/gui/record.py
+msgid "Microphone"
+msgstr "Mikrofon"
+
+#: src/scriba/gui/record.py
+msgid "Computer Sound"
+msgstr "Computerton"
+
+#: src/scriba/gui/record.py
+msgid "Automatic Choice"
+msgstr "Automatische Auswahl"
+
+#: src/scriba/gui/record.py
+msgid "Chosen now: {device} ({why})"
+msgstr "Aktuelle Auswahl: {device} ({why})"
+
+#: src/scriba/gui/record.py
+msgid "Every output is recorded, and the silent ones are left out at the end."
+msgstr "Alle Ausgänge werden aufgenommen. Stumme Spuren werden am Ende weggelassen."
+
+#: src/scriba/gui/record.py
+msgid "Your voice from the microphone and the others' from the computer, on separate tracks."
+msgstr "Ihre Stimme vom Mikrofon und die anderen Stimmen vom Computer, auf getrennten Spuren."
+
+#: src/scriba/gui/record.py
+msgid "same device as {device}"
+msgstr "gleiches Gerät wie {device}"
+
+#: src/scriba/gui/record.py
+msgid "{device} went away at {time}: what it recorded is kept, the rest goes on."
+msgstr "{device} wurde bei {time} getrennt. Seine Spur bleibt erhalten und die übrige Aufnahme läuft weiter."
+
+#: src/scriba/gui/record.py
+msgid "From {time} the microphone is {device}."
+msgstr "Ab {time} wird {device} als Mikrofon verwendet."
+
+#: src/scriba/gui/record.py
+msgid "{device} appeared at {time}: it is recorded on a track of its own."
+msgstr "{device} wurde bei {time} erkannt und auf einer eigenen Spur aufgenommen."
+
+#: src/scriba/gui/record.py
+msgid "The disk is filling up: about {minutes} minutes are left."
+msgstr "Der Datenträger wird voll. Der Platz reicht noch für etwa {minutes} Minuten."
+
+#: src/scriba/gui/record.py
+msgid "The disk is almost full: the recording was stopped at {time}."
+msgstr "Der Datenträger ist fast voll. Die Aufnahme wurde bei {time} beendet."
+
+#: src/scriba/gui/record.py
+msgid "The recording stopped at {time}: {detail}"
+msgstr "Aufnahme bei {time} angehalten: {detail}"
+
+#: src/scriba/gui/record.py
+msgid "room on the disk for about {minutes} minutes"
+msgstr "Speicherplatz für etwa {minutes} Minuten"
+
+#: src/scriba/gui/record.py
+msgid "GStreamer lacks {pieces}: Scriba can still transcribe recordings made elsewhere."
+msgstr "In GStreamer fehlt {pieces}. Scriba kann weiterhin vorhandene Aufnahmen transkribieren."
+
+#: src/scriba/gui/record.py
+msgid "The folder cannot be made: {error}"
+msgstr "Ordner konnte nicht erstellt werden: {error}"
+
+#: src/scriba/gui/record.py
+msgid "from {time}"
+msgstr "ab {time}"
+
+#: src/scriba/gui/record.py
+msgid "went away at {time}"
+msgstr "bei {time} getrennt"
+
+#: src/scriba/gui/record.py
+msgid "until {time}"
+msgstr "bis {time}"
+
+#: src/scriba/gui/record.py
+msgid "Now recording from the microphone {program} is using: {device}."
+msgstr "Die Aufnahme verwendet jetzt das Mikrofon von {program}: {device}."
+
+#: src/scriba/gui/record.py
+msgid "{program} is using another microphone, {device}: Scriba goes on with the one you chose."
+msgstr "{program} verwendet ein anderes Mikrofon, {device}. Scriba verwendet weiterhin das ausgewählte Mikrofon."
+
+#: src/scriba/gui/record.py
+msgid "The recording could not be finished: {error}"
+msgstr "Aufnahme konnte nicht abgeschlossen werden: {error}"
+
+#: src/scriba/gui/record.py
+msgid "its level shows once a program uses it: opening it would switch the headset to telephone quality"
+msgstr "Der Pegel wird angezeigt, sobald ein Programm das Gerät verwendet. Beim Öffnen würde das Headset auf Telefonqualität umschalten."
+
+#: src/scriba/gui/result.py
+msgid "Me"
+msgstr "Ich"
+
+#: src/scriba/gui/transcribe.py
+msgid "{n} tracks: your microphone and the computer's sound"
+msgstr "{n} Spuren: Ihr Mikrofon und der Computerton"
+
+#: src/scriba/gui/transcribe.py
+msgid "{n} tracks"
+msgstr "{n} Spuren"
+
+#: src/scriba/gui/window.py
+msgid "Recorded in {path}: open it once the transcription in progress is done."
+msgstr "Aufnahme in {path} gespeichert. Öffnen Sie sie, sobald die laufende Transkription beendet ist."
+
+#: src/scriba/app/jobs.py
+#, python-brace-format
+msgid "{card} was faster, but wrote {percent} of the sample's words wrong: it is not used."
+msgstr "{card} war schneller, hat aber {percent} der Wörter falsch transkribiert und wird daher nicht verwendet."
+
+#: src/scriba/app/jobs.py
+#, python-brace-format
+msgid "No card wrote the sample's words right: {card} came closest ({percent} wrong)."
+msgstr "Keine Karte hat alle Wörter des Beispiels korrekt transkribiert. {card} kam am nächsten ({percent} falsch)."
+
+#: src/scriba/cli.py
+#, python-brace-format
+msgid "{percent} of the words differ from the sample's"
+msgstr "{percent} der Wörter weichen vom Beispiel ab"
+
+#: src/scriba/cli.py
+#, python-brace-format
+msgid "Chosen: {card}; an hour of audio with the voices in {about}."
+msgstr "Ausgewählt: {card}. Eine Stunde Audiomaterial mit Sprechertrennung in {about}."
+
+#: src/scriba/gui/preferences.py
+msgid "Test of the Graphics Cards"
+msgstr "Grafikkartentest"
+
+#: src/scriba/gui/preferences.py
+msgid "Test Again"
+msgstr "Erneut testen"
+
+#: src/scriba/gui/preferences.py
+msgid "Testing each card and the processor on a sample of speech the app carries (Collodi's Pinocchio, read for LibriVox)…"
+msgstr "Jede Karte und der Prozessor werden mit einem Sprachbeispiel der Anwendung getestet (Collodis Pinocchio, gelesen für LibriVox) …"
+
+#: src/scriba/gui/preferences.py
+#, python-brace-format
+msgid "The test failed: {reason}"
+msgstr "Der Test ist fehlgeschlagen: {reason}"
+
+#: src/scriba/gui/preferences.py
+#, python-brace-format
+msgid "The fastest that writes the sample of speech right: {card}."
+msgstr "Schnellste Karte mit korrekter Transkription des Beispiels: {card}."
+
+#: src/scriba/gui/preferences.py
+msgid "The test runs once the models are downloaded."
+msgstr "Der Test startet nach dem Herunterladen der Modelle."
+
+#: src/scriba/gui/preferences.py
+msgid "Not tested yet."
+msgstr "Noch nicht getestet."
+
+#: src/scriba/cli.py
+msgid "record the microphone and the computer's sound"
+msgstr "Mikrofon und Computerton aufnehmen"
+
+#: src/scriba/cli.py
+msgid "Record for the seconds given (Ctrl+C stops sooner), with the devices the window would choose by itself, then make the recording whole: one .mka with a track each, and a mix to listen to."
+msgstr "Für die angegebene Dauer aufnehmen (Strg+C beendet vorzeitig), mit den Geräten, die auch die Oberfläche automatisch wählen würde. Das Ergebnis ist eine .mka-Datei mit einer Spur pro Gerät und einem Hörmix."
+
+#: src/scriba/cli.py
+msgid "how long to record"
+msgstr "die Aufnahmedauer"
+
+#: src/scriba/cli.py
+msgid "the folder for the recording"
+msgstr "der Ordner für die Aufnahme"
+
+#: src/scriba/cli.py
+msgid "leave the microphone out"
+msgstr "Mikrofon weglassen"
+
+#: src/scriba/cli.py
+msgid "leave the computer's sound out"
+msgstr "Computerton weglassen"
+
+#: src/scriba/cli.py
+msgid "what Scriba finds on this computer: engines, models, recorder"
+msgstr "was Scriba auf diesem Computer findet: Engines, Modelle und Recorder"
+
+#: src/scriba/cli.py
+msgid "Say where each engine is, which models are there and whether the recorder has what it needs; each file given is opened, muted, by the player of Listen."
+msgstr "Anzeigen, wo sich die Engines befinden, welche Modelle vorhanden sind und ob die Aufnahmefunktion bereit ist. Jede angegebene Datei wird im Player der Ansicht »Anhören« stumm geöffnet."
+
+#: src/scriba/cli.py
+msgid "recordings to open with the player"
+msgstr "Aufnahmen zum Öffnen im Player"
+
+#: src/scriba/cli.py
+msgid "Nothing to record: both the microphone and the sound are left out."
+msgstr "Es gibt nichts aufzunehmen. Mikrofon und Computerton sind beide ausgeschlossen."
+
+#: src/scriba/cli.py
+msgid "GStreamer is missing: Scriba needs it to record."
+msgstr "GStreamer fehlt. Scriba benötigt es zum Aufnehmen."
+
+#: src/scriba/cli.py
+#, python-brace-format
+msgid "The recorder lacks GStreamer's {names}."
+msgstr "Dem Recorder fehlen folgende GStreamer-Elemente: {names}."
+
+#: src/scriba/cli.py
+msgid "No sound device to record from."
+msgstr "Kein Audiogerät zum Aufnehmen vorhanden."
+
+#: src/scriba/cli.py
+#, python-brace-format
+msgid "Recording {device}"
+msgstr "Aufnahme von {device}"
+
+#: src/scriba/cli.py
+msgid "not found"
+msgstr "nicht gefunden"
+
+#: src/scriba/cli.py
+msgid "integrated"
+msgstr "integriert"
+
+#: src/scriba/cli.py
+msgid "sample of speech"
+msgstr "Sprachbeispiel"
+
+#: src/scriba/cli.py
+msgid "recorder"
+msgstr "Recorder"
+
+#: src/scriba/cli.py
+#, python-brace-format
+msgid "ready {ready}, seekable {seekable}, {duration:.1f} s long, from {start:.1f} s to {reached:.1f} s"
+msgstr "bereit {ready}, positionierbar {seekable}, {duration:.1f} s lang, von {start:.1f} s bis {reached:.1f} s"
+
+msgid "My Name"
+msgstr "Mein Name"
+
+msgid "My Voice"
+msgstr "Meine Stimme"
+
+msgid "Choose which voice is yours"
+msgstr "Wählen Sie Ihre Stimme"
+
+msgid "Not Chosen"
+msgstr "Nicht ausgewählt"
+
+msgid "Recording Notes"
+msgstr "Aufnahmenotizen"
+
+msgid "{n} note"
+msgid_plural "{n} notes"
+msgstr[0] "{n} Notiz"
+msgstr[1] "{n} Notizen"
+
+msgid "Meeting File (reopen to change the names)"
+msgstr "Besprechungsdatei (zum Ändern der Namen erneut öffnen)"
+
+msgid "Open a Recording or Meeting"
+msgstr "Aufnahme oder Besprechung öffnen"
+
+msgid "Open a Recording or Meeting…"
+msgstr "Aufnahme oder Besprechung öffnen …"
+
+msgid "Recordings and saved meetings"
+msgstr "Aufnahmen und gespeicherte Besprechungen"
+
+msgid "This older meeting was reopened from its automatic subtitles; detailed confidence and the original header were not saved."
+msgstr "Diese ältere Besprechung wurde anhand der automatischen Untertitel erneut geöffnet. Detaillierte Angaben zur Erkennungsqualität und der ursprüngliche Kopfbereich wurden nicht gespeichert."
+
+msgid "This meeting cannot be reopened: its saved transcript or automatic subtitles are missing or damaged."
+msgstr "Diese Besprechung kann nicht erneut geöffnet werden. Das gespeicherte Transkript oder die automatischen Untertitel fehlen oder sind beschädigt."
+
+msgid "Listening copy with the balance"
+msgstr "Hörkopie mit eingestellter Balance"
+
+msgid "Balance of the Listening Copy"
+msgstr "Balance der Hörkopie"
+
+msgid "Listen to a Preview"
+msgstr "Vorschau anhören"
+
+msgid "Stop the Preview"
+msgstr "Vorschau stoppen"
+
+msgid "More Others"
+msgstr "Andere Stimmen lauter"
+
+msgid "More Me"
+msgstr "Meine Stimme lauter"
+
+msgid "More others on the left, more me on the right"
+msgstr "Links die anderen Stimmen lauter, rechts meine Stimme lauter"
+
+msgid "Save Listening Copy"
+msgstr "Hörkopie speichern"
+
+msgid "The original recording is missing: a new listening copy cannot be made."
+msgstr "Die Originalaufnahme fehlt. Es kann keine neue Hörkopie erstellt werden."
+
+msgid "A listening balance needs separate microphone and output tracks."
+msgstr "Für die Balance sind getrennte Mikrofon- und Ausgabespuren erforderlich."
+
+msgid "Nothing was heard on any track: a new listening copy cannot be made."
+msgstr "Auf keiner Spur wurde Ton erkannt. Es kann keine neue Hörkopie erstellt werden."
+
+msgid "balanced"
+msgstr "ausgeglichen"
+
+msgid "The update waits until the recording or transcription has finished."
+msgstr "Die Aktualisierung wartet, bis die Aufnahme oder Transkription beendet ist."
+
+msgid "An update is starting: wait for {app} to open again."
+msgstr "Eine Aktualisierung startet. Warten Sie, bis {app} erneut geöffnet wird."
+
+msgid "No audio was found at this point in the recording."
+msgstr "An dieser Stelle der Aufnahme wurde kein Ton gefunden."
+
+msgid "Stop and Quit"
+msgstr "Stoppen und beenden"
+
+msgid "Keep Open"
+msgstr "Geöffnet lassen"
+
+msgid "Quit Anyway"
+msgstr "Trotzdem beenden"
+
+msgid "Finishing the recording and saving files"
+msgstr "Aufnahme wird abgeschlossen und Dateien werden gespeichert"
+
+msgid "The recording will be stopped and saved."
+msgstr "Die Aufnahme wird beendet und gespeichert."
+
+msgid "The transcription in progress will be cancelled."
+msgstr "Die laufende Transkription wird abgebrochen."
+
+msgid "Quit Scriba?"
+msgstr "Scriba beenden?"
+
+msgid "Scriba Could Not Finish Saving"
+msgstr "Scriba konnte den Speichervorgang nicht abschließen"
+
+msgid "The application has been kept open so you can check your files."
+msgstr "Die Anwendung bleibt geöffnet, damit Sie Ihre Dateien prüfen können."
+
+msgid "The preferences or window state could not be saved."
+msgstr "Die Einstellungen oder der Fensterzustand konnten nicht gespeichert werden."
+
+msgid "Ready"
+msgstr "Bereit"
+
+msgid "Show Scriba"
+msgstr "Scriba anzeigen"
+
+msgid "Recording Paused"
+msgstr "Aufnahme pausiert"
+
+msgid "Finishing the Recording…"
+msgstr "Aufnahme wird abgeschlossen …"
+
+msgid "Quit"
+msgstr "Beenden"
+
+msgid "Transcribing…"
+msgstr "Wird transkribiert …"
+
+msgid "Preparing Transcription…"
+msgstr "Transkription wird vorbereitet …"
+
+msgid "Stop Recording"
+msgstr "Aufnahme stoppen"
+
+msgid "The Model Download Needs Attention"
+msgstr "Modelldownload erfordert Aufmerksamkeit"
+
+msgid "Resume Recording"
+msgstr "Aufnahme fortsetzen"
+
+msgid "Pause Recording"
+msgstr "Aufnahme pausieren"
+
+msgid "Testing the Graphics Cards…"
+msgstr "Grafikkarten werden getestet …"
+
+msgid "Preparing Transcription"
+msgstr "Transkription wird vorbereitet"
+
+msgid "Connecting…"
+msgstr "Verbindung wird hergestellt …"
+
+msgid "Checking Downloaded Data…"
+msgstr "Heruntergeladene Daten werden geprüft …"
+
+msgid "Checking the Model…"
+msgstr "Modell wird geprüft …"
+
+msgid "Downloads Paused"
+msgstr "Downloads pausiert"
+
+msgid "Download Failed"
+msgstr "Download fehlgeschlagen"
+
+msgid "Models Ready"
+msgstr "Modelle bereit"
+
+msgid "Models"
+msgstr "Modelle"
+
+msgid "These models are needed to transcribe speech. You can record immediately while they download. Files are checked before use and stay on this computer."
+msgstr "Diese Modelle sind für die Transkription erforderlich. Sie können bereits während des Downloads aufnehmen. Die Dateien werden vor der Verwendung geprüft und bleiben auf diesem Computer."
+
+msgid "Pause Downloads"
+msgstr "Downloads pausieren"
+
+msgid "Resume"
+msgstr "Fortsetzen"
+
+msgid "Required for Transcription"
+msgstr "Für Transkription erforderlich"
+
+msgid "Precise Quality, Optional"
+msgstr "Genaueres Modell, optional"
+
+msgid "A larger, slower model. Download it only if you want to choose Precise for a transcription."
+msgstr "Ein größeres, langsameres Modell. Laden Sie es herunter, wenn Sie mit der Einstellung »Genauer« transkribieren möchten."
+
+msgid "Source and Licence"
+msgstr "Quelle und Lizenz"
+
+msgid "Queued"
+msgstr "In Warteschlange"
+
+msgid "File"
+msgstr "Datei"
+
+msgid "Not Downloaded"
+msgstr "Nicht heruntergeladen"
+
+msgid "Speech Models"
+msgstr "Sprachmodelle"
+
+msgid "Downloads, progress and the optional Precise model"
+msgstr "Downloads, Fortschritt und optionales genaueres Modell"
+
+msgid "Manage Models"
+msgstr "Modelle verwalten"
+
+msgid "Background"
+msgstr "Hintergrund"
+
+msgid "Keep Running When Closing the Window"
+msgstr "Nach Schließen des Fensters weiterlaufen"
+
+msgid "When a tray icon is available. Choose Quit to stop Scriba."
+msgstr "Bei verfügbarem Infobereichssymbol. Wählen Sie »Beenden«, um Scriba zu schließen."
+
+msgid "Work is in progress: test the graphics cards after it finishes."
+msgstr "Eine Aufgabe läuft. Testen Sie die Grafikkarten nach deren Abschluss."
+
+msgid "Open Folder"
+msgstr "Ordner öffnen"
+
+msgid "Change…"
+msgstr "Ändern …"
+
+msgid "No active device"
+msgstr "Kein aktives Gerät"
+
+msgid "All outputs"
+msgstr "Alle Ausgänge"
+
+msgid "All outputs · {count} active"
+msgstr "Alle Ausgänge · {count} aktiv"
+
+msgid "Recording · {device}"
+msgstr "Aufnahme · {device}"
+
+msgid "All outputs · {device}"
+msgstr "Alle Ausgänge · {device}"
+
+msgid "Automatic · {device}"
+msgstr "Automatisch · {device}"
+
+msgid "Chosen · {device}"
+msgstr "Ausgewählt · {device}"
+
+msgid "Download the missing models, or choose Fast if only the Precise model is missing."
+msgstr "Laden Sie die fehlenden Modelle herunter. Wenn nur das genauere Modell fehlt, können Sie auch »Schnell« wählen."
+
+msgid "Models Needed for This Transcription"
+msgstr "Benötigte Modelle für diese Transkription"
+
+msgid "Waiting for the models selected above."
+msgstr "Warten auf die oben ausgewählten Modelle."
+
+msgid "The file or folder could not be opened: {error}"
+msgstr "Datei oder Ordner konnte nicht geöffnet werden: {error}"
+
+msgid "Choose a file or folder on this computer."
+msgstr "Wählen Sie eine Datei oder einen Ordner auf diesem Computer."
+
+msgid "The desktop did not confirm the operation."
+msgstr "Die Arbeitsumgebung hat den Vorgang nicht bestätigt."
+
+msgid "The file or folder could not be selected: {error}"
+msgstr "Datei oder Ordner konnte nicht ausgewählt werden: {error}"
+
+msgid "Identifies speech segments in the recording (Silero)"
+msgstr "Erkennt Sprachabschnitte in der Aufnahme (Silero)"
+
+msgid "Check the recording files in {folder}."
+msgstr "Prüfen Sie die Aufnahmedateien in {folder}."
+
+msgid "Waiting for the Graphics Card Test to Stop…"
+msgstr "Warten auf das Ende des Grafikkartentests …"
+
+msgid "Recording Needs Attention"
+msgstr "Aufnahme erfordert Aufmerksamkeit"
+
+msgid "Transcription Needs Attention"
+msgstr "Transkription erfordert Aufmerksamkeit"
+
+msgid "closing the recording files…"
+msgstr "Aufnahmedateien werden geschlossen …"
+
+msgid "joining the tracks in one file…"
+msgstr "Spuren werden in einer Datei zusammengeführt …"
+
+msgid "levelling the voices for the copy to listen to…"
+msgstr "Die Lautstärke der Stimmen wird für die Hörkopie angeglichen …"
+
+#, python-brace-format
+msgid "Switched off in Scriba · silence on its track"
+msgstr "In Scriba ausgeschaltet · stumme Spur"
+
+#, python-brace-format
+msgid "From {time} the microphone is off in Scriba: its track records silence."
+msgstr "Ab {time} ist das Mikrofon in Scriba ausgeschaltet. Seine Spur bleibt stumm."
+
+#, python-brace-format
+msgid "From {time} the computer's sound is off in Scriba: its track records silence."
+msgstr "Ab {time} ist der Computerton in Scriba ausgeschaltet. Seine Spur bleibt stumm."
+
+#, python-brace-format
+msgid "From {time} the microphone is recorded again."
+msgstr "Ab {time} wird das Mikrofon wieder aufgenommen."
+
+#, python-brace-format
+msgid "From {time} the computer's sound is recorded again."
+msgstr "Ab {time} wird der Computerton wieder aufgenommen."
+
+#, python-brace-format
+msgid "from {start} to {end}"
+msgstr "von {start} bis {end}"
+
+#, python-brace-format
+msgid "from {start} to the end"
+msgstr "von {start} bis zum Ende"
+
+#, python-brace-format
+msgid "{track}: switched off in Scriba {intervals}. There is silence on its track during these intervals."
+msgstr "{track}: in Scriba ausgeschaltet {intervals}. Die Spur ist in diesen Abschnitten stumm."
+
+msgid "People Speaking"
+msgstr "Sprechende Personen"
+
+msgid "Count the people who can really be heard in the recording, you included: not everyone connected to the call."
+msgstr "Zählen Sie die Personen, die auf der Aufnahme zu hören sind, einschließlich Ihrer eigenen Stimme. Manche Personen im Anruf haben möglicherweise nichts gesagt."
+
+msgid "Automatic Count"
+msgstr "Automatisch zählen"
+
+msgid "The app counts the voices it hears"
+msgstr "Die Anwendung zählt die erkannten Stimmen"
+
+msgid "Names, acronyms and words of the trade to be written right, separated by commas: the client, the project's code, the surnames of those in the call. They are not used to count the voices."
+msgstr "Korrekt zu schreibende Namen, Abkürzungen und Fachbegriffe, durch Kommas getrennt: Kundenname, Projektcode oder Nachnamen der Personen im Anruf. Diese Begriffe werden beim Zählen der Stimmen nicht verwendet."
+
+msgid "a first estimate: not yet timed on this device"
+msgstr "erste Schätzung, auf diesem Gerät noch nicht gemessen"
+
+msgid "The audio prepared for the echo check is not as expected."
+msgstr "Die für die Echoprüfung vorbereiteten Audiodaten haben ein unerwartetes Format."
+
+msgid "The microphone without echo is not as expected."
+msgstr "Die Mikrofondaten ohne Echo haben ein unerwartetes Format."
+
+#, python-brace-format
+msgid "GStreamer's echo canceller is missing ({names})."
+msgstr "Die Echounterdrückung von GStreamer fehlt ({names})."
+
+#, python-brace-format
+msgid "The echo canceller cannot work at {rate} Hz."
+msgstr "Die Echounterdrückung funktioniert nicht mit {rate} Hz."
+
+msgid "The echo canceller could not start."
+msgstr "Die Echounterdrückung konnte nicht gestartet werden."
+
+#, python-brace-format
+msgid "The echo canceller stopped: {reason}"
+msgstr "Die Echounterdrückung wurde angehalten: {reason}"
+
+#, python-brace-format
+msgid "The computer's sound heard by the microphone could not be taken out: {reason} Your track was transcribed without echo removal."
+msgstr "Der vom Mikrofon erfasste Computerton konnte nicht entfernt werden: {reason} Ihre Spur wurde ohne Echounterdrückung transkribiert."
+
+#, python-brace-format
+msgid "The microphone heard the computer's sound (loudspeakers) in {share} of the recording ({time}): there it was taken out of your track before transcribing, so the others' words come from the computer's track only."
+msgstr "Das Mikrofon hat in {share} der Aufnahme ({time}) Computerton aus den Lautsprechern erfasst. In diesen Abschnitten wurde der Computerton vor der Transkription aus Ihrer Spur entfernt. Die anderen Stimmen stammen dort nur aus der Computerspur."
+
+msgid "checking whether the microphone heard the computer's sound…"
+msgstr "Mikrofonspur wird auf Computerton geprüft …"
+
+#, python-brace-format
+msgid "The computer's sound heard by the microphone could not be taken out of the copy to listen to: {reason}"
+msgstr "Der vom Mikrofon erfasste Computerton konnte nicht aus der Hörkopie entfernt werden: {reason}"
+
+#, python-brace-format
+msgid "The microphone heard the loudspeakers in {share} of the recording. Echo removed there."
+msgstr "Das Mikrofon hat in {share} der Aufnahme Lautsprecherton erfasst. Das Echo wurde dort entfernt."
+
+#, python-brace-format
+msgid "{track}: muted in the call {intervals}. The original track keeps the sound."
+msgstr "{track}: im Anruf stummgeschaltet {intervals}. Die Originalspur enthält weiterhin den Ton."
+
+#, python-brace-format
+msgid "{time} of speech on your microphone fell where you were muted in the call: it was not transcribed, and its sound stays in the recording."
+msgstr "Ihr Mikrofon hat {time} Sprache erfasst, während Sie im Anruf stummgeschaltet waren. Diese Abschnitte wurden nicht transkribiert und bleiben in der Aufnahme erhalten."
+
+msgid "Muted in the call"
+msgstr "Im Anruf stummgeschaltet"
+
+msgid "Follow the Call’s Mute"
+msgstr "Stummschaltung des Anrufs übernehmen"
+
+msgid "On Windows 11, mute from apps such as Teams silences your microphone in listening copies and transcripts. The original track keeps the sound."
+msgstr "Unter Windows 11 übernimmt Scriba die Stummschaltung etwa aus Teams für Hörkopien und Transkripte. Die Originalspur enthält weiterhin den Ton."
+
+msgid "Open the Error Log"
+msgstr "Fehlerprotokoll öffnen"
+
+msgid "No errors have been recorded."
+msgstr "Es wurden keine Fehler aufgezeichnet."
+
+#: src/scriba/data/termfiles.py
+#, python-brace-format
+msgid "{name} is too large for a list of terms."
+msgstr "{name} ist zu groß für eine Begriffsliste."
+
+#: src/scriba/data/termfiles.py
+#, python-brace-format
+msgid "{name} cannot be read: {reason}"
+msgstr "{name} konnte nicht gelesen werden: {reason}"
+
+#: src/scriba/data/termfiles.py
+#, python-brace-format
+msgid "{name} is not text in UTF-8: save it again as UTF-8."
+msgstr "{name} ist kein UTF-8-Text. Speichern Sie die Datei erneut als UTF-8."
+
+#: src/scriba/app/jobs.py
+#, python-brace-format
+msgid "A file of terms was left out: {reason}"
+msgstr "Eine Begriffsdatei wurde ausgelassen: {reason}"
+
+#: src/scriba/app/jobs.py
+#, python-brace-format
+msgid "Used {used} of {offered} terms: the others, from the files of terms, did not fit in what the engine reads before the speech."
+msgstr "{used} von {offered} Begriffen verwendet. Die übrigen Begriffe aus den Dateien überschritten das Eingabelimit der Spracherkennung."
+
+#: src/scriba/cli.py
+msgid "a file of terms, one a line (lines starting with # left out), read after --terms; can be given more than once"
+msgstr "Begriffsdatei mit einem Begriff pro Zeile (Zeilen mit # am Anfang werden ignoriert). Wird nach --terms gelesen und kann mehrfach angegeben werden"
+
+#: src/scriba/gui/preferences.py
+msgid "Terms"
+msgstr "Begriffe"
+
+#: src/scriba/gui/preferences.py
+msgid "Add a File of Terms…"
+msgstr "Begriffsdatei hinzufügen …"
+
+#: src/scriba/gui/preferences.py
+msgid "Add a File of Terms"
+msgstr "Begriffsdatei hinzufügen"
+
+#: src/scriba/gui/preferences.py
+msgid "Text files"
+msgstr "Textdateien"
+
+#: src/scriba/gui/preferences.py
+msgid "Remove from the List"
+msgstr "Aus Liste entfernen"
+
+#: src/scriba/gui/preferences.py
+#, python-brace-format
+msgid "{n} term"
+msgid_plural "{n} terms"
+msgstr[0] "{n} Begriff"
+msgstr[1] "{n} Begriffe"
+
+#: src/scriba/gui/preferences.py
+#, python-brace-format
+msgid "Only {used} of these {offered} terms fit in what the engine reads; the meeting’s own come first."
+msgstr "Nur {used} von {offered} Begriffen passen in das Eingabelimit. Die Begriffe der Besprechung haben Vorrang."
+
+#: src/scriba/gui/preferences.py
+#, python-brace-format
+msgid "The engine reads the {n} term, after the meeting’s own."
+msgid_plural "The engine reads all {n} terms, after the meeting’s own."
+msgstr[0] "Die Spracherkennung liest {n} Begriff nach den Begriffen der Besprechung."
+msgstr[1] "Die Spracherkennung liest alle {n} Begriffe nach den Begriffen der Besprechung."
+
+#: src/scriba/gui/preferences.py
+msgid "Read at every transcription, after the terms typed for the meeting. Plain text, one term or phrase a line; lines starting with # are left out."
+msgstr "Wird bei jeder Transkription nach den für die Besprechung eingegebenen Begriffen gelesen. Klartext mit einem Begriff oder Ausdruck pro Zeile. Zeilen mit # am Anfang werden ignoriert."
+
+#: src/scriba/gui/preferences.py src/scriba/gui/record.py
+msgid "Names from Teams and Meet"
+msgstr "Namen aus Teams und Meet"
+
+#: src/scriba/gui/preferences.py
+msgid "Propose voice names from the speaker borders of Teams and Google Meet during recording. Unavailable when the call's window is minimized or its picture cannot be read."
+msgstr "Während der Aufnahme anhand der Sprechrahmen in Teams und Google Meet Namen für die Stimmen vorschlagen. Nicht verfügbar, wenn das Anruffenster minimiert ist oder sein Bild nicht gelesen werden kann."
+
+#: src/scriba/gui/record.py
+#, python-brace-format
+msgid "{n} people seen"
+msgstr "{n} Personen erkannt"
+
+#, python-brace-format
+msgid "no one recognised for {minutes} min"
+msgstr "seit {minutes} min niemand erkannt"
+
+#: src/scriba/gui/record.py
+msgid "Call window minimized: names are not read"
+msgstr "Anruffenster minimiert, Namen können nicht gelesen werden"
+
+#: src/scriba/gui/record.py
+msgid "No Teams or Meet call"
+msgstr "Kein Anruf in Teams oder Meet"
+
+#: src/scriba/gui/record.py
+msgid "Call picture unavailable: names are not read"
+msgstr "Anrufbild nicht verfügbar, Namen können nicht gelesen werden"
+
+#: src/scriba/gui/result.py
+#, python-brace-format
+msgid "from Teams, {heard} of {total}"
+msgstr "aus Teams, {heard} von {total}"
+
+msgid "from Teams, voice match"
+msgstr "aus Teams, Stimme stimmt überein"
+
+#: src/scriba/gui/result.py:438
+msgid "from Teams, two-person call"
+msgstr "aus Teams, Anruf zu zweit"
+
+#: src/scriba/app/meeting_folders.py
+#, python-brace-format
+msgid "Call with {name}"
+msgstr "Anruf mit {name}"
+
+#: src/scriba/app/meeting_folders.py
+#, python-brace-format
+msgid "{names} and {count} others"
+msgstr "{names} und {count} weitere"
+
+#: src/scriba/app/meeting_folders.py
+#, python-brace-format
+msgid "{names} and {last}"
+msgstr "{names} und {last}"
+
+#: src/scriba/gui/record.py
+msgid "microphone muted"
+msgstr "Mikrofon stummgeschaltet"
+
+msgid "The voice model set is incompatible or incomplete."
+msgstr "Die Modelle zur Sprechertrennung sind inkompatibel oder unvollständig."
+
+msgid "Community voice models are not available yet."
+msgstr "Die Community-Modelle zur Sprechertrennung sind noch nicht verfügbar."
+
+msgid "Community voice models are unavailable; using the previous voice method."
+msgstr "Die Community-Modelle zur Sprechertrennung sind nicht verfügbar. Die bisherige Methode wird verwendet."
+
+msgid "The community voice engine failed; the previous method was not substituted."
+msgstr "Die Sprechertrennung mit der Community-Engine ist fehlgeschlagen. Die bisherige Methode wurde nicht verwendet."
+
+msgid "Voice acceleration is unavailable; the processor was used."
+msgstr "Die Beschleunigung der Sprechertrennung ist nicht verfügbar. Der Prozessor wurde verwendet."
+
+msgid "Several different voices are heard from the same Teams participant."
+msgstr "Mehrere verschiedene Stimmen stammen aus derselben Teams-Kachel."
+
+msgid "Very similar voices share a Teams participant; you can give them the same name."
+msgstr "Sehr ähnliche Stimmen stammen aus derselben Teams-Kachel. Sie können ihnen denselben Namen geben."
+
+msgid "One voice appears under several Teams participants; no name was proposed."
+msgstr "Eine Stimme taucht bei mehreren Personen in Teams auf. Es wurde kein Name vorgeschlagen."
+
+msgid "{name}, voice {number}"
+msgstr "{name}, Stimme {number}"
+
+msgid "Voice Method"
+msgstr "Methode zur Sprechertrennung"
+
+msgid "Automatic uses verified community models when available. The previous method remains available."
+msgstr "Die Automatik verwendet geprüfte Community-Modelle, sofern verfügbar. Die bisherige Methode bleibt verfügbar."
+
+msgid "Community"
+msgstr "Community"
+
+msgid "Previous method"
+msgstr "Bisherige Methode"
+
+msgid "Finds speech and overlapping voices (community-1)"
+msgstr "Erkennt Sprache und überlappende Stimmen (community-1)"
+
+msgid "Tells the voices apart (community-1)"
+msgstr "Unterscheidet Stimmen (community-1)"
+
+msgid "Groups the voices (community-1)"
+msgstr "Gruppiert Stimmen (community-1)"
+
+msgid "Prepares voice comparisons (community-1)"
+msgstr "Bereitet Stimmvergleiche vor (community-1)"
+
+#: src/scriba/app/jobs.py
+msgid "Lines with inconsistent times were repaired when reopening this meeting."
+msgstr "Zeilen mit widersprüchlichen Zeitangaben wurden beim erneuten Öffnen der Besprechung korrigiert."
+
+#: src/scriba/data/markdown.py
+msgid "inconsistent times"
+msgstr "widersprüchliche Zeitangaben"
+
+#: src/scriba/gui/application.py
+msgid "Scriba will check for updates after installation finishes."
+msgstr "Scriba sucht nach der Installation nach Aktualisierungen."
+
+#: src/scriba/gui/application.py
+msgid "Scriba will check for updates after recording finishes."
+msgstr "Scriba sucht nach der Aufnahme nach Aktualisierungen."
+
+#: src/scriba/gui/application.py
+msgid "Scriba will check for updates after transcription finishes."
+msgstr "Scriba sucht nach der Transkription nach Aktualisierungen."
+
+#: src/scriba/gui/application.py
+msgid "Scriba will check for updates after the model download finishes."
+msgstr "Scriba sucht nach dem Modelldownload nach Aktualisierungen."
+
+#: src/scriba/gui/application.py
+msgid "Scriba will check for updates after saving the result."
+msgstr "Scriba sucht nach dem Speichern des Ergebnisses nach Aktualisierungen."
+
+msgid "At start-up and when the window is opened again, at most every {hours} hours, from the project's releases on GitHub; nothing about you or your files is sent"
+msgstr "Beim Start und beim erneuten Öffnen des Fensters prüft Scriba die Projektversionen auf GitHub, höchstens alle {hours} Stunden. Dabei werden keine Daten über Sie oder Ihre Dateien gesendet."
+
+msgid "Click to see what is new and update."
+msgstr "Klicken Sie hier, um die Neuerungen anzuzeigen und die Aktualisierung zu installieren."
+
+msgid "Finish the current work before installing the update."
+msgstr "Schließen Sie die laufende Aufgabe ab, bevor Sie die Aktualisierung installieren."
+
+msgid "The unusually long track could not be shortened."
+msgstr "Die ungewöhnlich lange Spur konnte nicht gekürzt werden."
+
+msgid "{track}: longer than the recording. The copy was shortened and the original track was kept."
+msgstr "{track}: länger als die Aufnahme. Die Kopie wurde gekürzt, die Originalspur bleibt erhalten."
+
+msgid "Meeting Title"
+msgstr "Titel der Besprechung"
+
+msgid "Save Title"
+msgstr "Titel speichern"
+
+msgid "Enter your name to label this voice and save it in Preferences."
+msgstr "Geben Sie Ihren Namen ein, um ihn dieser Stimme zuzuweisen und in den Einstellungen zu speichern."
+
+msgid "Save Name"
+msgstr "Namen speichern"
+
+#, python-brace-format
+msgid "track {number}"
+msgstr "Spur {number}"
+
+#, python-brace-format
+msgid "{left} carries the same sound as {kept} (one output passes into the other): it was not transcribed, and it stays in the recording."
+msgstr "{left} enthält denselben Ton wie {kept}, da ein Ausgang in den anderen geleitet wird. Die Spur wurde nicht transkribiert und bleibt in der Aufnahme erhalten."
+
+#, python-brace-format
+msgid "{left} carries the same sound as {kept} (one output passes into the other): it is kept in the recording, left out of the copy to listen to and of the transcript."
+msgstr "{left} enthält denselben Ton wie {kept}, da ein Ausgang in den anderen geleitet wird. Die Spur bleibt in der Aufnahme erhalten und wurde aus der Hörkopie und dem Transkript ausgelassen."
+
+msgid "Slower than expected"
+msgstr "Langsamer als erwartet"
+
+msgid "About {minutes} min · finishes around {time}"
+msgstr "Etwa {minutes} min · Ende gegen {time}"
+
+msgid "Wait"
+msgstr "Warten"
+
+msgid "The recording has no separate Scriba tracks."
+msgstr "Die Aufnahme enthält keine getrennten Scriba-Spuren."
+
+msgid "Saving paused. The original tracks are still available."
+msgstr "Speichern pausiert. Die Originalspuren bleiben verfügbar."
+
+msgid "Listening copy skipped. You can create it from the recording."
+msgstr "Hörkopie übersprungen. Sie können sie aus der Aufnahme erstellen."
+
+msgid "An audio device did not close in time. The available audio was saved."
+msgstr "Ein Audiogerät wurde nicht rechtzeitig geschlossen. Der verfügbare Ton wurde gespeichert."
+
+msgid "Skip Finishing"
+msgstr "Abschluss überspringen"
+
+msgid "Quitting when saving finishes"
+msgstr "Wird nach dem Speichern beendet"
+
+msgid "Skip Finishing and Quit"
+msgstr "Abschluss überspringen und beenden"
+
+msgid "Create Listening Copy"
+msgstr "Hörkopie erstellen"
+
+msgid "Listening copy saved: {name}"
+msgstr "Hörkopie gespeichert: {name}"
+
+msgid "This recording is open in another instance."
+msgstr "Diese Aufnahme ist in einer anderen Scriba-Instanz geöffnet."
+
+msgid "The saved recording could not be read."
+msgstr "Die gespeicherte Aufnahme konnte nicht gelesen werden."
+
+msgid "Recovered tracks from their filenames and tags. Device changes and intervals without tags could not be restored."
+msgstr "Die Spuren wurden anhand ihrer Dateinamen und Metadaten wiederhergestellt. Gerätewechsel und Abschnitte ohne Metadaten konnten nicht wiederhergestellt werden."
+
+msgid "Finish the recording from {date} at {time}?"
+msgstr "Aufnahme vom {date} um {time} abschließen?"
+
+msgid "Some track details may be missing."
+msgstr "Einige Angaben zu den Spuren fehlen möglicherweise."
+
+msgid "Finish Recording"
+msgstr "Aufnahme abschließen"
+
+msgid "Stop After a Call (Minutes)"
+msgstr "Stopp nach Anrufende (Minuten)"
+
+msgid "Set to 0 to keep recording until you press Stop."
+msgstr "Bei 0 läuft die Aufnahme weiter, bis Sie auf »Stoppen« klicken."
+
+msgid "The call has ended"
+msgstr "Der Anruf ist beendet"
+
+msgid "Stop Now"
+msgstr "Jetzt stoppen"
+
+#, python-brace-format
+msgid "Stopping in {time}"
+msgstr "Stopp in {time}"
+
+msgid "Continue"
+msgstr "Fortsetzen"
+
+msgid "Choose an interval inside the recording."
+msgstr "Wählen Sie einen Abschnitt innerhalb der Aufnahme aus."
+
+msgid "The recording could not be trimmed."
+msgstr "Die Aufnahme konnte nicht zugeschnitten werden."
+
+msgid "trimmed"
+msgstr "zugeschnitten"
+
+msgid "Trim"
+msgstr "Zuschneiden"
+
+msgid "Trimming the recording…"
+msgstr "Aufnahme wird zugeschnitten …"
+
+msgid "Whole Recording"
+msgstr "Gesamte Aufnahme"
+
+msgid "The complete recording is saved. You can choose what to keep when Scriba opens again."
+msgstr "Die vollständige Aufnahme ist gespeichert. Beim nächsten Öffnen von Scriba können Sie auswählen, welchen Teil Sie behalten möchten."
+
+#, python-brace-format
+msgid "The muted intervals could not be silenced: {reason}"
+msgstr "Die stummgeschalteten Abschnitte konnten nicht lautlos gemacht werden: {reason}"
+
+#, python-brace-format
+msgid "The microphone heard the loudspeakers in {share} of the time you were unmuted. Echo removed there."
+msgstr "Das Mikrofon hat während {share} der Zeit ohne Stummschaltung Lautsprecherton erfasst. Das Echo wurde dort entfernt."
+
+msgid "Could not rename the meeting folder. Scriba will try again next time."
+msgstr "Der Besprechungsordner konnte nicht umbenannt werden. Scriba versucht es beim nächsten Mal erneut."
+
+msgid "Name saved in Preferences"
+msgstr "Name in den Einstellungen gespeichert"
+
+msgid "Undo"
+msgstr "Rückgängig"
+
+#, python-brace-format
+msgid "Preview up to {seconds} seconds. Save updates the listening copy. The centre restores the automatic balance."
+msgstr "Die Vorschau dauert bis zu {seconds} Sekunden. Mit »Speichern« aktualisieren Sie die Hörkopie. Die Mittelstellung stellt die automatische Balance wieder her."
+
+msgid "Listening copy updated"
+msgstr "Hörkopie aktualisiert"
+
+msgid "Name the voices, then save to update the transcript files."
+msgstr "Benennen Sie die Stimmen und speichern Sie, um die Transkriptdateien zu aktualisieren."
+
+msgid "Transcript updated"
+msgstr "Transkript aktualisiert"
+
+msgid "The meeting is being saved or has an unfinished edit."
+msgstr "Die Besprechung wird gespeichert oder eine Bearbeitung wurde noch nicht abgeschlossen."
+
+msgid "This meeting changed. Reopen it before saving."
+msgstr "Diese Besprechung wurde geändert. Öffnen Sie sie vor dem Speichern erneut."
+
+msgid "This meeting has no transcript."
+msgstr "Für diese Besprechung gibt es kein Transkript."
+
+#, python-brace-format
+msgid "No meeting matched “{query}”."
+msgstr "Keine Besprechung entspricht »{query}«."
+
+#, python-brace-format
+msgid "More than one meeting matched “{query}”."
+msgstr "Mehrere Besprechungen entsprechen »{query}«."
+
+msgid "This meeting is being edited in Scriba."
+msgstr "Diese Besprechung wird gerade in Scriba bearbeitet."
+
+#, python-brace-format
+msgid "Unknown voice “{voice}”."
+msgstr "Unbekannte Stimme »{voice}«."
+
+msgid "Use --set with a voice and a name, for example “Speaker 1=Ada”."
+msgstr "Verwenden Sie --set mit einer Stimme und einem Namen, zum Beispiel »Speaker 1=Ada«."
+
+msgid "list saved meetings"
+msgstr "gespeicherte Besprechungen auflisten"
+
+msgid "show a meeting transcript"
+msgstr "Transkript einer Besprechung anzeigen"
+
+msgid "list the voices in a meeting"
+msgstr "Stimmen einer Besprechung auflisten"
+
+msgid "find text in meeting transcripts"
+msgstr "in Besprechungstranskripten nach Text suchen"
+
+msgid "edit the speaker names in a meeting"
+msgstr "Namen der Sprechenden einer Besprechung bearbeiten"
+
+msgid "the folder for the recordings"
+msgstr "der Aufnahmeordner"
+
+msgid "write JSON"
+msgstr "JSON ausgeben"
+
+msgid "a meeting path, date or part of its title"
+msgstr "Pfad, Datum oder Teil des Titels einer Besprechung"
+
+msgid "search only this meeting"
+msgstr "nur in dieser Besprechung suchen"
+
+msgid "Enter text to search for."
+msgstr "Geben Sie den Suchtext ein."
+
+msgid "Choose a voice with --set, --clear or --me."
+msgstr "Wählen Sie eine Stimme mit --set, --clear oder --me aus."
+
+msgid "Selection Start"
+msgstr "Auswahlbeginn"
+
+msgid "Selection End"
+msgstr "Auswahlende"
+
+#, python-brace-format
+msgid "Keep {kept} of {total}"
+msgstr "{kept} von {total} behalten"
+
+msgid "Keep All"
+msgstr "Alles behalten"
+
+msgid "Trim the Recording"
+msgstr "Aufnahme zuschneiden"
+
+#, python-brace-format
+msgid "Automatic trim in {time}"
+msgstr "Automatischer Zuschnitt in {time}"
+
+msgid "Edit Trim…"
+msgstr "Zuschnitt bearbeiten …"
+
+msgid "Trimmed Recording"
+msgstr "Zugeschnittene Aufnahme"
+
+msgid "Original in Previous revisions"
+msgstr "Original unter »Vorherige Versionen«"
+
+msgid "The exact trim times are unavailable."
+msgstr "Die genauen Schnittzeiten sind nicht verfügbar."
+
+msgid "The complete recording is missing."
+msgstr "Die vollständige Aufnahme fehlt."
+
+msgid "Arabic"
+msgstr "Arabisch"
+
+msgid "Azerbaijani"
+msgstr "Aserbaidschanisch"
+
+msgid "Bosnian"
+msgstr "Bosnisch"
+
+msgid "Bulgarian"
+msgstr "Bulgarisch"
+
+msgid "Cantonese"
+msgstr "Kantonesisch"
+
+msgid "Catalan"
+msgstr "Katalanisch"
+
+msgid "Chinese (Mandarin)"
+msgstr "Chinesisch (Mandarin)"
+
+msgid "Croatian"
+msgstr "Kroatisch"
+
+msgid "Czech"
+msgstr "Tschechisch"
+
+msgid "Danish"
+msgstr "Dänisch"
+
+msgid "Dutch"
+msgstr "Niederländisch"
+
+msgid "Estonian"
+msgstr "Estnisch"
+
+msgid "Finnish"
+msgstr "Finnisch"
+
+msgid "French"
+msgstr "Französisch"
+
+msgid "Galician"
+msgstr "Galicisch"
+
+msgid "German"
+msgstr "Deutsch"
+
+msgid "Greek"
+msgstr "Griechisch"
+
+msgid "Hindi"
+msgstr "Hindi"
+
+msgid "Hungarian"
+msgstr "Ungarisch"
+
+msgid "Indonesian"
+msgstr "Indonesisch"
+
+msgid "Japanese"
+msgstr "Japanisch"
+
+msgid "Korean"
+msgstr "Koreanisch"
+
+msgid "Latvian"
+msgstr "Lettisch"
+
+msgid "Macedonian"
+msgstr "Mazedonisch"
+
+msgid "Malay"
+msgstr "Malaiisch"
+
+msgid "Norwegian"
+msgstr "Norwegisch"
+
+msgid "Polish"
+msgstr "Polnisch"
+
+msgid "Portuguese"
+msgstr "Portugiesisch"
+
+msgid "Romanian"
+msgstr "Rumänisch"
+
+msgid "Russian"
+msgstr "Russisch"
+
+msgid "Serbian"
+msgstr "Serbisch"
+
+msgid "Slovak"
+msgstr "Slowakisch"
+
+msgid "Slovenian"
+msgstr "Slowenisch"
+
+msgid "Spanish"
+msgstr "Spanisch"
+
+msgid "Swedish"
+msgstr "Schwedisch"
+
+msgid "Tagalog"
+msgstr "Tagalog"
+
+msgid "Tamil"
+msgstr "Tamilisch"
+
+msgid "Thai"
+msgstr "Thailändisch"
+
+msgid "Turkish"
+msgstr "Türkisch"
+
+msgid "Ukrainian"
+msgstr "Ukrainisch"
+
+msgid "Vietnamese"
+msgstr "Vietnamesisch"
+
+#: src/scriba/gui/models_page.py
+msgid "A whisper model of your own, for example one trained for Italian or for your field, in whisper.cpp's ggml format (.bin). It is checked before every transcription: if it cannot be used, Fast takes its place and the result says why."
+msgstr "Ein eigenes Whisper-Modell, zum Beispiel für Italienisch oder für Ihr Fachgebiet trainiert, im ggml-Format von whisper.cpp (.bin). Es wird vor jeder Transkription geprüft. Ist es nicht verwendbar, übernimmt »Schnell« und das Ergebnis nennt den Grund."
+
+#: src/scriba/app/custom_models.py
+msgid "Give a file on Hugging Face as owner/repository/file.bin, or the file's address."
+msgstr "Geben Sie eine Datei auf Hugging Face als Besitzer/Repository/Datei.bin oder ihre Adresse an."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "Hugging Face's description of {repository} cannot be read."
+msgstr "Die Beschreibung von {repository} auf Hugging Face kann nicht gelesen werden."
+
+#: src/scriba/gui/models_page.py
+msgid "A file on this computer"
+msgstr "Eine Datei auf diesem Computer"
+
+#: src/scriba/gui/models_page.py
+msgid "Add a File…"
+msgstr "Datei hinzufügen …"
+
+#: src/scriba/gui/models_page.py
+msgid "Add a Whisper Model"
+msgstr "Whisper-Modell hinzufügen"
+
+#: src/scriba/gui/models_page.py
+msgid "Add from Hugging Face"
+msgstr "Von Hugging Face hinzufügen"
+
+#: src/scriba/gui/models_page.py
+msgid "Add from Hugging Face…"
+msgstr "Von Hugging Face hinzufügen …"
+
+#: src/scriba/gui/models_page.py
+msgid "Add"
+msgstr "Hinzufügen"
+
+#: src/scriba/app/custom_models.py
+msgid "English only"
+msgstr "nur Englisch"
+
+#: src/scriba/gui/models_page.py
+msgid "File on Hugging Face"
+msgstr "Datei auf Hugging Face"
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "Hugging Face answered {code}: try again later."
+msgstr "Hugging Face hat mit {code} geantwortet. Versuchen Sie es später erneut."
+
+#: src/scriba/app/custom_models.py
+msgid "Hugging Face could not be reached: check the connection and try again."
+msgstr "Hugging Face ist nicht erreichbar. Prüfen Sie die Verbindung und versuchen Sie es erneut."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "Hugging Face has no public file there (it answered {code})."
+msgstr "Hugging Face hat dort keine öffentliche Datei (Antwort {code})."
+
+#: src/scriba/gui/models_page.py
+msgid "Name Shown"
+msgstr "Angezeigter Name"
+
+#: src/scriba/gui/models_page.py
+#, python-brace-format
+msgid "Remove “{name}”?"
+msgstr "»{name}« entfernen?"
+
+#: src/scriba/gui/models_page.py
+msgid "Remove"
+msgstr "Entfernen"
+
+#: src/scriba/gui/models_page.py
+msgid "Remove…"
+msgstr "Entfernen …"
+
+#: src/scriba/gui/models_page.py
+#, python-brace-format
+msgid "The file could not be deleted: {error}"
+msgstr "Die Datei konnte nicht gelöscht werden: {error}"
+
+#: src/scriba/gui/models_page.py
+#, python-brace-format
+msgid "The file downloaded is deleted too ({size})."
+msgstr "Die heruntergeladene Datei wird ebenfalls gelöscht ({size})."
+
+#: src/scriba/gui/models_page.py
+msgid "The file is not there any more."
+msgstr "Die Datei ist nicht mehr vorhanden."
+
+#: src/scriba/gui/models_page.py
+msgid "The file of a whisper model in ggml format, as owner/repository/file.bin or as its address. It is checked before it is downloaded."
+msgstr "Die Datei eines Whisper-Modells im ggml-Format, als Besitzer/Repository/Datei.bin oder mit ihrer Adresse. Sie wird vor dem Herunterladen geprüft."
+
+#: src/scriba/gui/models_page.py
+msgid "The file stays where it is: Scriba only stops offering it."
+msgstr "Die Datei bleibt, wo sie ist. Scriba bietet sie nur nicht mehr an."
+
+#: src/scriba/gui/models_page.py
+#, python-brace-format
+msgid "The model could not be checked: {error}"
+msgstr "Das Modell konnte nicht geprüft werden: {error}"
+
+#: src/scriba/gui/models_page.py
+msgid "Whisper models (ggml)"
+msgstr "Whisper-Modelle (ggml)"
+
+#: src/scriba/gui/models_page.py
+msgid "Your Whisper Models"
+msgstr "Ihre Whisper-Modelle"
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "about {size} GB of memory"
+msgstr "etwa {size} GB Speicher"
+
+#: src/scriba/gui/models_page.py
+msgid "licence not declared"
+msgstr "Lizenz nicht angegeben"
+
+#: src/scriba/app/custom_models.py
+msgid "multilingual"
+msgstr "mehrsprachig"
+
+#: src/scriba/cli.py
+msgid "turbo is fast, large is more precise and slower; or a whisper model of your own, a ggml file"
+msgstr "turbo ist schnell, large ist genauer und langsamer; oder ein eigenes Whisper-Modell als ggml-Datei"
+
+#: src/scriba/app/jobs.py
+msgid "whisper-cli could not use the model chosen."
+msgstr "whisper-cli konnte das gewählte Modell nicht verwenden."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "{layers} layers"
+msgstr "{layers} Schichten"
+
+#: src/scriba/app/jobs.py
+#, python-brace-format
+msgid "{reason} The Fast model, to use in its place, is not downloaded."
+msgstr "{reason} Das Modell »Schnell«, das stattdessen verwendet würde, ist nicht heruntergeladen."
+
+#: src/scriba/app/jobs.py
+#, python-brace-format
+msgid "{reason} The text was made with the Fast model in its place."
+msgstr "{reason} Der Text wurde stattdessen mit dem Modell »Schnell« erstellt."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "{repository} has no file {file}."
+msgstr "{repository} enthält keine Datei {file}."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "{size}, {layers}-layer decoder"
+msgstr "{size}, Decoder mit {layers} Schichten"
+
+#: src/scriba/gui/models_page.py
+#, python-brace-format
+msgid "“{name}” added: it is the quality chosen for the next transcriptions."
+msgstr "»{name}« hinzugefügt. Es ist die gewählte Qualität für die nächsten Transkriptionen."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” cannot be read ({reason})."
+msgstr "»{name}« kann nicht gelesen werden ({reason})."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” has changed since it was added: add it again."
+msgstr "»{name}« hat sich seit dem Hinzufügen geändert. Fügen Sie es erneut hinzu."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” is a GGUF file: whisper.cpp reads whisper models in its own ggml format (.bin)."
+msgstr "»{name}« ist eine GGUF-Datei. whisper.cpp liest Whisper-Modelle nur im eigenen ggml-Format (.bin)."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” is a model still to be converted (PyTorch, Transformers or CTranslate2): convert it to ggml first."
+msgstr "»{name}« muss noch umgewandelt werden (PyTorch, Transformers oder CTranslate2). Wandeln Sie es zuerst in ggml um."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” is cut short: download it or copy it again."
+msgstr "»{name}« ist unvollständig. Laden Sie es erneut herunter oder kopieren Sie es erneut."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” is not a whisper model whisper.cpp can read."
+msgstr "»{name}« ist kein Whisper-Modell, das whisper.cpp lesen kann."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” is not there any more ({path})."
+msgstr "»{name}« ist nicht mehr vorhanden ({path})."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” is too small to be a whisper model."
+msgstr "»{name}« ist zu klein für ein Whisper-Modell."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” knows English only: choose English as the language, or another model."
+msgstr "»{name}« kennt nur Englisch. Wählen Sie Englisch als Sprache oder ein anderes Modell."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” is not in Scriba's folder of models: its file was not deleted."
+msgstr "»{name}« liegt nicht im Modellordner von Scriba. Die Datei wurde nicht gelöscht."

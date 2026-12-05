@@ -19,7 +19,9 @@ and keeps those that had sound (core/levels.py, kept); the choice says
 which one is shown as "the call's". The input is chosen by: a call
 program capturing it, being part of the chosen output's device (the
 headset), the communications default, the default, and the voice heard
-louder there than anywhere else while the page is open. One input only
+louder there than anywhere else while the page is open; a Bluetooth
+microphone no program has open only when there is no other (hands_free:
+opening it spoils the sound in the earphones). One input only
 is recorded: two microphones would write the user twice. A call program
 that opens another microphone once the recording has started (the call
 began after Record was pressed) is followed there (Follow): the recording
@@ -32,13 +34,16 @@ records, the window shows the reasons.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
+
+from . import meet
 
 INPUT, OUTPUT = "input", "output"
 
 # Programs that make calls: a device they have open is the call's. A browser
-# may be a call (Meet, Teams on the web) or a video: it counts, for less.
+# may be a call (Meet, Teams on the web) or a video: it counts, for less, and
+# as a call program only once it is seen in a Meet call (call_program).
 CALL_PROGRAMS = frozenset((
     "ms-teams", "teams", "msteams", "zoom", "cpthost", "webex", "ciscocollabhost", "atmgr", "skype", "lync",
     "slack", "discord", "whatsapp", "telegram", "signal", "3cxdesktopapp", "gotomeeting", "g2mcomm", "jitsi",
@@ -68,6 +73,7 @@ NO_CONTAINER = ("", "00000000-0000-0000-ffff-ffffffffffff")     # Windows' "belo
 R_CALL, R_BROWSER, R_PROGRAM = "call", "browser", "program"
 R_SAME_DEVICE, R_SOUND, R_VOICE = "same-device", "sound", "voice"
 R_COMMUNICATIONS, R_DEFAULT, R_ONLY = "communications", "default", "only"
+R_HANDS_FREE = "hands-free"     # not a reason for: what recording from it costs (see hands_free)
 
 
 @dataclass(frozen=True)
@@ -102,6 +108,32 @@ def product(name: str) -> str:
     the same product are one device when the system gives no container."""
     found = re.findall(r"\(([^()]*)\)", name)
     return found[-1].strip().casefold() if found else ""
+
+
+def is_bluetooth(enumerator: str, container: str, bluetooth_containers: Collection[str] = ()) -> bool:
+    """Whether an endpoint is Bluetooth, from what the system says of it
+    (app/winaudio.py on Windows): its own enumerator is Bluetooth's
+    ("BTHENUM", "BTHHFENUM", "BTHLE"), or its sound goes through the
+    computer's audio chip and the physical device it belongs to
+    (`container`) has a Bluetooth node (`bluetooth_containers`). The second
+    is Intel Smart Sound's Bluetooth offload: on 04/12/2026 a headset's
+    hands-free endpoints (its microphone among them) had "INTELAUDIO" as
+    enumerator and the container of the headset's "BTHENUM" node, and its
+    stereo earphones "BTHENUM" itself."""
+    container = container.lower()
+    return enumerator.upper().startswith("BTH") or (container not in NO_CONTAINER
+                                                    and container in bluetooth_containers)
+
+
+def hands_free(device: Device) -> bool:
+    """A Bluetooth microphone nobody else has open. Opening it switches the
+    headset to its hands-free profile: the earphones drop from stereo to
+    telephone quality (mono, 16 kHz on 04/12/2026, crackling) for as long
+    as it stays open, call or no call. When a program already has it open
+    the headset is in that profile anyway, and using it changes nothing.
+    Our own streams are not in `programs` (app/winaudio.py leaves them
+    out), so it stays one while the app records from it."""
+    return device.kind == INPUT and device.bluetooth and not device.programs
 
 
 def same_device(a: Device, b: Device) -> bool:
@@ -166,8 +198,13 @@ def choose_input(devices: Iterable[Device], output: Device | None = None,
                  voices: Mapping[str, float] | None = None) -> Choice:
     """The user's microphone: see the module's docstring. `output` is the
     call's output (its device's microphone is the headset's); `voices` the
-    loud part of what each input heard lately (dBFS of RMS, by id)."""
+    loud part of what each input heard lately (dBFS of RMS, by id).
+
+    A Bluetooth microphone nobody has open (hands_free) is chosen only when
+    there is no other: then the reasons end with R_HANDS_FREE, for the
+    window to say what it costs."""
     inputs = [d for d in devices if d.kind == INPUT]
+    inputs = [d for d in inputs if not hands_free(d)] or inputs
     voices = voices or {}
     loudest = None
     heard = sorted(((level, device.id) for device in inputs if (level := voices.get(device.id)) is not None),
@@ -183,7 +220,10 @@ def choose_input(devices: Iterable[Device], output: Device | None = None,
             signs.append((VOICE_LOUDEST, R_VOICE))
         score, reasons = _score(device, signs)
         scored.append((score, reasons, n, device))
-    return _best(scored)
+    choice = _best(scored)
+    if choice.device is not None and hands_free(choice.device):
+        choice = Choice(choice.device, choice.reasons + (R_HANDS_FREE,))
+    return choice
 
 
 # looks at the devices in a row (the recorder's, WATCH_EVERY apart) in
@@ -193,20 +233,29 @@ def choose_input(devices: Iterable[Device], output: Device | None = None,
 FOLLOW_AFTER = 2
 
 
-def call_program(device: Device) -> str:
+def call_program(device: Device, browsers: Collection[str] = ()) -> str:
     """The call program that has the device open, as people call it ("Teams");
-    "" when none (a browser does not count: it may be a video)."""
-    return next((program_label(p) for p in device.programs if program_name(p) in CALL_PROGRAMS), "")
+    "" when none. A browser does not count (it may be a video) unless it is
+    in `browsers`, the executables' names ("chrome") seen in a Meet call
+    (app/teams.py): then it is "Meet"."""
+    for path in device.programs:
+        name = program_name(path)
+        if name in CALL_PROGRAMS:
+            return program_label(path)
+        if name in browsers:
+            return meet.LABEL
+    return ""
 
 
-def call_input(devices: Iterable[Device], recorded: str) -> Device | None:
+def call_input(devices: Iterable[Device], recorded: str, browsers: Collection[str] = ()) -> Device | None:
     """The microphone a call program has open now, when it is not the one
     recorded (`recorded`, an id): None when a call program has the recorded
-    one open too, or no call program has a microphone open."""
+    one open too, or no call program has a microphone open. `browsers`: as
+    for call_program."""
     inputs = [d for d in devices if d.kind == INPUT]
-    if any(d.id == recorded and call_program(d) for d in inputs):
+    if any(d.id == recorded and call_program(d, browsers) for d in inputs):
         return None
-    return choose_input([d for d in inputs if d.id != recorded and call_program(d)]).device
+    return choose_input([d for d in inputs if d.id != recorded and call_program(d, browsers)]).device
 
 
 class Follow:
@@ -220,8 +269,8 @@ class Follow:
     def __init__(self) -> None:
         self._seen, self._count = "", 0
 
-    def look(self, devices: Iterable[Device], recorded: str) -> Device | None:
-        found = call_input(devices, recorded)
+    def look(self, devices: Iterable[Device], recorded: str, browsers: Collection[str] = ()) -> Device | None:
+        found = call_input(devices, recorded, browsers)
         if found is None:
             self._seen, self._count = "", 0
             return None
@@ -235,10 +284,9 @@ class Follow:
 
 def may_open(device: Device) -> bool:
     """Whether the app may open the device just to show its level, before
-    anything is recorded. Not a Bluetooth microphone nobody has open:
-    opening one switches the headset to its hands-free profile, and the
-    music or the call in the earphones drops to telephone quality."""
-    return not (device.kind == INPUT and device.bluetooth and not device.programs)
+    anything is recorded: not a Bluetooth microphone nobody has open
+    (hands_free)."""
+    return not hands_free(device)
 
 
 @dataclass(frozen=True)

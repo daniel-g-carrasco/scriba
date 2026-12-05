@@ -9,7 +9,8 @@ and on a developer's computer (under MSYS2 UCRT64, after pyinstaller):
    theme and the cursors), their caches made again (without them GTK reads
    thousands of icon files at start, and the copied caches do not know the
    app's own icon: the template's docs/08-trappole.md).
-2. The translations other than Italian and English taken out, and
+2. The translations of the languages the Preferences do not offer taken
+   out (app/interface_languages.py, read by scriba_inventory), and
    gdk-pixbuf's image loaders that GTK does not need for the app's icons
    (SVG, PNG and the common ones stay): PyInstaller takes them all, and
    HEIF, AVIF, JPEG XL and TIFF bring along video encoders and decoders
@@ -45,15 +46,14 @@ from urllib.parse import quote
 
 try:
     import gstplay_receipt
-    from scriba_inventory import package_notice_path
+    from scriba_inventory import catalogues, interface_languages, package_notice_path
 except ModuleNotFoundError:
     from tools import gstplay_receipt
-    from tools.scriba_inventory import package_notice_path
+    from tools.scriba_inventory import catalogues, interface_languages, package_notice_path
 
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = Path(sys.prefix)                       # MSYS2: C:/msys64/ucrt64
 PACKAGE_PREFIX = "mingw-w64-ucrt-x86_64-"
-KEEP_LANGUAGES = ("it", "en")
 KEEP_LOADERS = ("png", "svg", "jpeg", "gif", "ico", "bmp")     # gdk-pixbuf's, by the format in the file's name
 # modules nothing of the app loads (see the docstring), beside the loaders
 UNUSED_MODULES = ("gio_modules/libgiognutls.dll",)
@@ -69,7 +69,7 @@ REQUIRED = (
     "Scriba.exe", "scriba-cli.exe",
     "_internal/gi_typelibs/Gtk-4.0.typelib", "_internal/gi_typelibs/Adw-1.typelib",
     "_internal/gi_typelibs/Gst-1.0.typelib", "_internal/gdbus.exe", "_internal/certs/ca-bundle.crt",
-    "_internal/share/locale/it/LC_MESSAGES/scriba.mo",
+    *catalogues(),
     "_internal/share/icons/hicolor/scalable/apps/io.github.daniel_g_carrasco.scriba.svg",
     "_internal/share/glib-2.0/schemas/gschemas.compiled",
     "_internal/scriba/samples/sample-it.flac", "_internal/scriba/samples/sample-it.txt",
@@ -111,10 +111,14 @@ def themes(internal: Path) -> None:
 
 
 def languages(internal: Path) -> None:
+    """The translations of the languages the Preferences do not offer taken
+    out (GTK's and GStreamer's too); "pt" keeps "pt_BR", as "it" kept
+    "it_CH" before."""
+    keep = interface_languages()
     locale = internal / "share" / "locale"
     if locale.is_dir():
         for folder in locale.iterdir():
-            if folder.is_dir() and not folder.name.startswith(KEEP_LANGUAGES):
+            if folder.is_dir() and not folder.name.startswith(keep):
                 shutil.rmtree(folder)
 
 

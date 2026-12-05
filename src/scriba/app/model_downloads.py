@@ -41,6 +41,8 @@ class ModelDownloads:
         self._started = self._closed = False
         self._observers = []
         self._notification_pending = False
+        self._forgotten = {}            # key -> set once the transfer of a model taken out can write no more
+        self._active = None             # the model being transferred: not always the queue's first
         self._state = DownloadState()
 
     @property
@@ -115,6 +117,29 @@ class ModelDownloads:
             self._start()
         if was_paused:
             self.save()
+
+    def forget(self, key):
+        """The model `key` out of the queue, its transfer stopped if it is the
+        one going (the queue goes on with the next); an event set once no
+        transfer of it can write any more, at once when none is going. The
+        files it left are the caller's to delete, after the event."""
+        with self._lock:
+            stopped = threading.Event()
+            going = self._active is not None and self._active.key == key
+            self._total -= sum(model.size for model in self._queue if model.key == key)
+            self._queue = [model for model in self._queue if model.key != key]
+            if going:
+                self._forgotten[key] = stopped
+                self._cancel.set()
+            else:
+                stopped.set()
+            self._change(total=self._total)
+            if self._thread is None and self._state.phase == "error" and self._state.model_key == key:
+                # the model that stopped the queue is gone: the next one, the
+                # user's pause, or the queue empty, as _start says
+                self._change(error="", model_key="")
+                self._start()
+        return stopped
 
     def _start(self):
         if self._closed or self._thread is not None:
@@ -199,6 +224,21 @@ class ModelDownloads:
             self._change(phase="paused" if self.cfg.models_download_paused else "idle", error="")
             return False
 
+    def _stopped(self, model):
+        """The transfer of `model` has ended (no longer the active one) and
+        it was taken out meanwhile: its event set, and a new one for the
+        rest of the queue."""
+        with self._lock:
+            if self._active is model:
+                self._active = None
+            stopped = self._forgotten.pop(model.key, None)
+            if stopped is None:
+                return False
+            if not self._closed and not self.cfg.models_download_paused:
+                self._cancel = threading.Event()
+            stopped.set()
+            return True
+
     def _work(self):
         try:
             while True:
@@ -210,30 +250,51 @@ class ModelDownloads:
                         self._change(phase="ready", done=self._total, model_key="", error="")
                         return
                     model, cancelled = self._queue[0], self._cancel
+                    self._active = model
                     partial = self._part_bytes(model)
                     self._change(phase="checking" if partial else "connecting", model_key=model.key,
                                  done=self._base + partial, total=self._total, error="")
                 try:
                     self.backend.download(model, self._reporter(model, cancelled), cancelled)
                 except Cancelled:
-                    if self._after_cancel():
+                    if self._stopped(model) or self._after_cancel():
                         continue
                     return
                 except Exception as error:
                     if cancelled.is_set():
-                        if self._after_cancel():
+                        if self._stopped(model) or self._after_cancel():
                             continue
                         return
                     detail = getattr(error, "detail", "")
                     complain("downloading models" + (": " + detail if detail else ""), error)
                     with self._lock:
-                        self._change(phase="error", error=str(error))
+                        # one look under the lock: taken out while its failure
+                        # was being said, the queue goes on; else it stands, and
+                        # the worker ends here, so that a removal from now on
+                        # finds the queue standing and starts it again (forget)
+                        if self._stopped(model):
+                            continue
+                        self._change(phase="error", error=str(error), model_key=model.key)
+                        self._end_locked()
                     return
                 with self._lock:
-                    self._queue.pop(0)
-                    self._base += model.size
+                    # one look under the lock: taken out while its last bytes
+                    # arrived, or still in the queue (by identity: the head may
+                    # be the next one by now)
+                    if self._stopped(model):
+                        continue
+                    if any(queued is model for queued in self._queue):
+                        self._queue = [queued for queued in self._queue if queued is not model]
+                        self._base += model.size
+                    self._change(done=self._base, total=self._total)
         finally:
             with self._lock:
-                self._thread = None
-                self._idle.set()
-                self._notify()
+                if self._thread is threading.current_thread():     # not ended above, nor replaced since
+                    self._end_locked()
+
+    def _end_locked(self):
+        """The worker gone from the queue's state, under the lock."""
+        self._active = None
+        self._thread = None
+        self._idle.set()
+        self._notify()

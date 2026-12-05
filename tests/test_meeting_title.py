@@ -43,18 +43,31 @@ class MeetingTitleTest(unittest.TestCase):
         self.assertEqual([p.name for p in root.iterdir()], [opened.folder.name])
         self.assertEqual(jobs.open_session(opened.session)[0].meeting_title, "PLAN")
 
-    def test_teams_title_is_preferred_and_safe_for_an_export(self):
-        lines = [Segment(0, 8, "Dobbiamo approvare le modifiche al piano di montaggio.")]
-        title = jobs.suggest_meeting_title("Piano / montaggio", lines, ())
+    def test_the_calls_own_title_comes_first_and_is_safe_for_an_export(self):
+        named = (("Ada Example", 0, 30),)
+        title = jobs.suggest_meeting_title("Piano / montaggio", named, "Ada Example")
         self.assertEqual(title, "Piano / montaggio")
         self.assertEqual(jobs.titled_stem(title, Path("2026-11-19 10-17-48 registrazione.mka"),
                                          datetime.datetime(2026, 11, 20)), "2026-11-19 10-17-48 Piano montaggio")
 
-    def test_terms_must_be_heard_and_doubtful_lines_do_not_supply_titles(self):
-        lines = [Segment(0, 5, "Riassunto inventato dall'audio", doubts=("low",)),
-                 Segment(6, 15, "Parliamo del piano consegna per la settimana prossima.")]
-        self.assertEqual(jobs.suggest_meeting_title("", lines, ("inventato", "piano consegna")), "piano consegna")
-        self.assertEqual(jobs.suggest_meeting_title("", lines[:1], ()), "")
+    def test_otherwise_the_others_read_in_the_call_without_the_user(self):
+        def title(*speakers, peer="", me="Io"):
+            named = tuple((name, start, start + seconds) for start, (name, seconds) in enumerate(speakers))
+            return jobs.suggest_meeting_title("", named, peer, me)
+        self.assertEqual(title(("Ada Example - Fictional Studio", 20)), "Call with Ada Example")
+        self.assertEqual(title(peer="Vela Example - Fictional Studio"), "Call with Vela Example")
+        self.assertEqual(title(("Ada Example", 5), ("Cora Example", 40)), "Call with Cora Example and Ada Example")
+        self.assertEqual(title(("Ada Example", 30), ("Cora Example", 20), ("Timo Example", 10)),
+                         "Call with Ada Example, Cora Example and Timo Example")
+        # Meet does not mark the user's tile: the user's name is left out through Scriba's name for the microphone
+        self.assertEqual(title(("Ada Example", 9), ("Dana Example - Fictional Studio", 50), me="Dana Example"),
+                         "Call with Ada Example")
+        five = [(f"{name} Example", 50 - n) for n, name in enumerate(("Ada", "Cora", "Timo", "Vela", "Nilo"))]
+        self.assertEqual(title(*five), "Call with Ada Example, Cora Example and 3 others")
+
+    def test_with_nobody_read_there_is_no_title_and_what_was_said_never_is(self):
+        self.assertEqual(jobs.suggest_meeting_title("", (), "", "Io"), "")
+        self.assertEqual(jobs.suggest_meeting_title("   ", (("Io", 0, 30),), "", "Io"), "")
 
     def test_editing_a_title_updates_the_session_and_the_transcript_keeps_its_base(self):
         with tempfile.TemporaryDirectory() as tmp:

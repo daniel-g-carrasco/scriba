@@ -11,6 +11,26 @@ except ModuleNotFoundError:
     from tools import package_inventory as common
 
 LICENSES = "_internal/licenses/"
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE_LANGUAGE = "en"          # the messages in the code: no catalogue of its own
+
+
+def interface_languages() -> tuple[str, ...]:
+    """The interface languages the Preferences offer, from the app's own
+    registry (src/scriba/app/interface_languages.py): the bundle keeps
+    their translations, and only theirs."""
+    import importlib
+    import sys
+    source = str(ROOT / "src")
+    if source not in sys.path:
+        sys.path.insert(0, source)
+    return tuple(importlib.import_module("scriba.app.interface_languages").LANGUAGES)
+
+
+def catalogues() -> tuple[str, ...]:
+    """The app's own catalogue of each interface language, in the bundle."""
+    return tuple(f"_internal/share/locale/{code}/LC_MESSAGES/scriba.mo"
+                 for code in interface_languages() if code != SOURCE_LANGUAGE)
 PACKAGES = LICENSES + "PACKAGES.json"
 
 COMMUNITY = {
@@ -104,8 +124,8 @@ def seal(bundle: Path, revision: str) -> dict:
             key = register("custom", name, version, [LICENSES + text for text in texts])
             if checksum != community["files"][path.name]["sha256"]:
                 raise common.InventoryError(f"community runtime checksum differs: {target}")
-        elif (target.startswith((LICENSES, "_internal/scriba/", "_internal/share/locale/it/LC_MESSAGES/scriba.mo",
-                                  "_internal/share/icons/hicolor/")) or target == community_path):
+        elif (target.startswith((LICENSES, "_internal/scriba/", *catalogues(), "_internal/share/icons/hicolor/"))
+                or target == community_path):
             key = project
         elif target in ("Scriba.exe", "scriba-cli.exe", "_internal/base_library.zip"):
             key = generated

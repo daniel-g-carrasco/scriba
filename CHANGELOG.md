@@ -5,6 +5,22 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 are `0.x` while the app evolves. Stable Windows and Linux packages are
 available from GitHub Releases. Linux Flatpak builds and runtime checks use GNOME Platform 50. The app's metainfo carries a shorter description.
 
+## [0.1.17] - 2026-12-06
+
+### Added
+- Google Meet in the browser is followed like Teams: the start and end of the call (with the automatic stop and “Only the call”), the microphone the call uses, muting in Meet, participants' names, who is speaking and the tab's title.
+- Transcription in 43 spoken languages chosen from Whisper's published accuracy, plus automatic detection.
+- The interface is also available in Spanish, Portuguese, French and German.
+- Whisper models of your own: a ggml file on the computer or a file on Hugging Face, checked before use. When one cannot be used, Fast transcribes instead and the result says why.
+
+### Changed
+- The proposed meeting title comes only from the call: its Teams or Meet title, otherwise “Call with …” and the participants' names. When there is neither, only the date is kept; a sentence of the conversation never becomes the title.
+
+### Fixed
+- With automatic choice, Scriba no longer opens an idle Bluetooth headset microphone, which switched the headset to call quality and made it hiss even outside calls. When it is the only microphone, the device row says so.
+- Scriba finds the Windows microphone indicator again on Windows 11 24H2, where it changed, to follow muting in the call.
+- A Teams element that disappears while it is read no longer fills the error log.
+
 ## [0.1.16] - 2026-11-27
 
 ### Fixed

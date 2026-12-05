@@ -14,7 +14,7 @@ class CaptureTest(unittest.TestCase):
         reader._user32 = Mock()
         reader._user32.IsIconic.return_value = False
         reader._user32.GetDpiForWindow.return_value = 192
-        reader._teams_windows = lambda: [123]
+        reader._call_windows = lambda: [(123, "")]
         bounds = (0, 0, 80, 60)
         own = tile_name("Video personale, Ada Example, Microfono disattivato")
         other = tile_name("Cora Example, Microfono disattivato")
@@ -43,7 +43,7 @@ class CaptureTest(unittest.TestCase):
     def test_minimized_and_absent_meetings_never_capture(self):
         reader = teams.Reader.__new__(teams.Reader)
         reader._user32 = Mock()
-        reader._teams_windows = lambda: [123]
+        reader._call_windows = lambda: [(123, "")]
         reader._elements = lambda hwnd: (True, [("Ada Example", (0, 0, 80, 60))])
         reader._window, reader._policy = None, teams.CapturePolicy()
         reader._capture = Mock()
@@ -88,6 +88,30 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual([r.state for r in readings], ["unavailable", "ready"])
         self.assertEqual([r.error for r in readings], [True, False])
         self.assertTrue(reader.closed)
+
+    def test_an_element_gone_while_read_is_a_missed_reading_not_an_error_in_the_log(self):
+        # 04/12/2026: hundreds of "property: 0x80040201" lines in errors.log, one per tile that left mid-reading
+        with self.assertRaises(teams.com.ElementGone):
+            teams.com._checked(-2147220991, "property")                  # UIA_E_ELEMENTNOTAVAILABLE
+        with self.assertRaises(OSError) as other:
+            teams.com._checked(-2147024891, "property")                  # E_ACCESSDENIED: a real failure
+        self.assertNotIsInstance(other.exception, teams.com.ElementGone)
+        stop, readings = threading.Event(), []
+        reader = Mock()
+        reader.covered = None
+        reader.read.side_effect = [teams.com.ElementGone("property: 0x80040201"), OSError("invented failure"),
+                                   teams.Reading("ready", ("Ada Example",), 2)]
+
+        def told(reading):
+            readings.append(reading)
+            if len(readings) == 3:
+                stop.set()
+        with unittest.mock.patch.object(teams, "complain") as said:
+            teams.follow(told, stop, every=0.001, opener=lambda: reader)
+        self.assertEqual([(r.state, r.error) for r in readings],
+                         [("unavailable", False), ("unavailable", True), ("ready", False)])
+        said.assert_called_once()
+        self.assertEqual(said.call_args.args[0], "reading Teams observations")
 
     def test_end_requires_a_seen_meeting_and_six_consecutive_absences(self):
         states = (["no-meeting"] * 6 + ["ready"] + ["no-meeting"] * 5 + ["unavailable", "minimized"]

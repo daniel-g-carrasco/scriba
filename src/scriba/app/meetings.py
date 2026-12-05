@@ -8,7 +8,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
-from scriba.app import config, jobs, meeting_folders
+from scriba.app import config, interface_languages, jobs, meeting_folders
 from scriba.app.engines import ffmpeg
 from scriba.app.task import Failure
 from scriba.core import speakers, timeline
@@ -89,8 +89,9 @@ def _meeting(folder: Path, path: Path | None, source: Path | None = None) -> Mee
 def _sessions(folder: Path, nested: bool) -> list[Path]:
     subfolders = [folder]
     if nested:
+        revisions = interface_languages.translations("Previous revisions")
         subfolders.extend(p for p in folder.iterdir() if p.is_dir() and not p.is_symlink()
-                          and not p.name.startswith(".") and p.name not in {"Previous revisions", "Revisioni precedenti"})
+                          and not p.name.startswith(".") and p.name not in revisions)
     found = []
     for subfolder in subfolders:
         for path in subfolder.glob("*.json"):

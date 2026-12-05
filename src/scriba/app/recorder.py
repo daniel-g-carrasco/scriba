@@ -83,8 +83,8 @@ gi.require_version("Gst", "1.0")
 from gi.repository import Gst  # noqa: E402
 
 from scriba import WINDOWS  # noqa: E402
-from scriba.app import recovery  # noqa: E402
-from scriba.core import callend, callmute, devices as dev, echo, levels, recording as rec, spans, teams  # noqa: E402
+from scriba.app import meeting_folders, recovery  # noqa: E402
+from scriba.core import callend, callmute, devices as dev, echo, levels, naming, recording as rec, spans, teams  # noqa: E402
 from scriba.data import files  # noqa: E402
 from scriba.i18n import _  # noqa: E402
 
@@ -413,6 +413,10 @@ class Recorder:
         self.follow_call = False                # Windows: follow the call's mute (set before start)
         self.call_indicator = None              # the indicator's opener for app/callmute.follow (tests)
         self._call_muted = False                # the user is muted in the call now
+        self._mutes: dict[str, str] = {}        # the mute as each source says it: muted when one says so
+        self._window_shows_mute = False         # the call's window showed its microphone button at the last reading
+        self._call_browser = ""                 # the browser of the last call seen ("chrome"); "": Teams
+        self._call_browsers: set[str] = set()   # browsers seen in a Meet call: call programs from then on
         self.teams_names = False                # enabled by the Windows preference before start
         self.call_stop_minutes = None     # set by the GUI on platforms with Teams observations
         self._call_end = callend.CallEnd()
@@ -612,26 +616,30 @@ class Recorder:
             self._save_locked()
         self._say(ON if on else OFF, detail=role)
 
-    def call_state(self, state: str) -> None:
-        """The call's mute as Windows' indicator says it (core/callmute.py):
-        MUTED opens a stretch in each microphone's `muted`, anything else
-        closes it (UNKNOWN changes nothing it has not opened). The sound is
-        not touched."""
-        muted = state == callmute.MUTED
+    def call_state(self, state: str, source: str = "indicator") -> None:
+        """The call's mute as a source says it (core/callmute.py): Windows'
+        indicator, or the call's window (Meet's microphone button). Muted
+        while one source says MUTED: that opens a stretch in each
+        microphone's `muted`, and the last MUTED gone closes it (UNKNOWN
+        changes nothing it has not opened). The sound is not touched."""
+        with self._lock:
+            self._call_state_locked(state, source)
+
+    def _call_state_locked(self, state: str, source: str) -> None:
+        self._mutes[source] = state
+        muted = callmute.MUTED in self._mutes.values()
         if self._state not in ("recording", "paused") or muted == self._call_muted:
             return
         at = self.elapsed()
-        with self._lock:
-            self._call_muted = muted
-            for take in self._takes.values():
-                if take.role != "me" or take.ended is not None:
-                    continue
-                if muted:
-                    take.muted = take.muted + ((at, None),)
-                elif take.muted and take.muted[-1][1] is None:
-                    take.muted = take.muted[:-1] + ((take.muted[-1][0], at),)
-
-            self._save_locked()
+        self._call_muted = muted
+        for take in self._takes.values():
+            if take.role != "me" or take.ended is not None:
+                continue
+            if muted:
+                take.muted = take.muted + ((at, None),)
+            elif take.muted and take.muted[-1][1] is None:
+                take.muted = take.muted[:-1] + ((take.muted[-1][0], at),)
+        self._save_locked()
 
     def _watch_call(self) -> None:
         try:
@@ -747,20 +755,37 @@ class Recorder:
                                             reading.covered, reading.border_sides, reading.border_bands)
             else:
                 self._teams_summary.interrupt()
-            self._call_end.teams("present" if getattr(reading, "meeting", False) else reading.state, at)
+            if reading.meeting or reading.state in ("ready", "minimized", "present"):
+                self._call_browser = reading.browser or ""
+            seen = "present" if getattr(reading, "meeting", False) else reading.state
+            if seen == "ended" and self._call_browser:
+                # a Meet tab out of sight is not the call ended (teams.follow
+                # says "ended" after six readings without its window): the
+                # browser's microphone says when it ends (core/callend.py, an
+                # absence not confirmed), within seconds of the call left
+                seen = "no-meeting"
+            self._call_end.teams(seen, at)
             if self.teams_names and reading.state == "ready" and self._state == "recording" and "others" not in self._off:
                 self._named.read(at, reading.active)
             else:
                 self._named.unavailable(at)
+            if reading.browser and (reading.meeting or reading.state in ("ready", "minimized", "present")):
+                self._call_browsers.add(reading.browser)
+            # the window's mute as it shows it; when it shows no call (another
+            # tab, Teams minimised, a reading missed) its last word stands until
+            # the call is over (_end_held_mute_locked)
+            self._window_shows_mute = reading.mute != callmute.UNKNOWN
+            if self.follow_call and self._window_shows_mute:
+                self._call_state_locked(reading.mute, "call-window")
 
     def _teams_metadata(self) -> tuple[str, str]:
         title = self._meeting_title
         if self._teams_people not in (1, 2) or len(self._teams_remotes) != 1:
             return title, ""
         label, peer = next(iter(self._teams_remotes.items()))
-        name = peer.partition(" - ")[0].strip() or peer
-        if " ".join(title.split()).casefold() in (label, " ".join(name.split()).casefold()):
-            title = _("Call with {name}").format(name=name)
+        name = naming.display_name(peer)
+        if " ".join(title.split()).casefold() in (label, name.casefold()):
+            title = meeting_folders.call_title([name])
         return title, peer
 
     def _watch_teams(self) -> None:
@@ -903,15 +928,29 @@ class Recorder:
             self._call_end.continue_call()
             return True
 
+    def _end_held_mute_locked(self, open_mic: bool) -> None:
+        """The call window's MUTED, held while the window shows no call (a
+        Meet tab not in front reads "no-meeting"; the review of 05/12/2026
+        saw the stretch closed there, and the voice of the rest of the call
+        transcribed), ends with the call: its end believed (core/callend.py)
+        or no call program holding a microphone any more. Chrome kept the
+        microphone through a mute in Meet (meet-diag, 04/12/2026), so a
+        mute alone does not end it."""
+        if (self._mutes.get("call-window") == callmute.MUTED and not self._window_shows_mute
+                and (self._call_end.ended is not None or not open_mic)):
+            self._call_state_locked(callmute.UNKNOWN, "call-window")
+
     def _check_call(self, devices, at):
-        if self.call_stop_minutes is None:
-            return False
         with self._lock:
-            open_mic = any(d.kind == dev.INPUT and dev.call_program(d) for d in devices)
+            open_mic = any(d.kind == dev.INPUT and dev.call_program(d, self._call_browsers) for d in devices)
+            if self.call_stop_minutes is None:
+                self._end_held_mute_locked(open_mic)
+                return False
             silent_since = self._output_silence(at)
             playing = silent_since is not None and at - silent_since < callend.SILENCE_SECONDS
             playing = playing and self._last_output_sound is not None
             self._call_end.update(at, open_mic, silent_since, playing)
+            self._end_held_mute_locked(open_mic)
             return self._call_end.due(at, self.call_stop_minutes)
 
     def _look_at_devices(self) -> None:
@@ -963,13 +1002,20 @@ class Recorder:
         the user's). A microphone chosen by hand stays; that is said, once
         for each microphone the call takes."""
         with self._lock:
+            browsers = frozenset(self._call_browsers)
             if self.call_stop_minutes is not None and self._call_end.blocks_follow:
-                self._follow.look((), recorded.id)
-                return
-        found = self._follow.look(present, recorded.id)
+                if not (self._call_browser and self._call_end.ended is None):
+                    self._follow.look((), recorded.id)
+                    return
+                # a Meet tab out of sight is not the call ended (its absence is
+                # not confirmed): the microphones the browser of the last call
+                # opens are still followed, and only those
+                browsers = frozenset((self._call_browser,))
+                present = [d for d in present if any(dev.program_name(p) in browsers for p in d.programs)]
+        found = self._follow.look(present, recorded.id, browsers)
         if found is None:
             return
-        program = dev.call_program(found)
+        program = dev.call_program(found, browsers)
         if not self.plan.automatic_input:
             if found.id not in self._told:
                 self._told.add(found.id)

@@ -10,9 +10,10 @@ from scriba.core.segments import Segment
 
 class Integration(unittest.TestCase):
     def test_old_config_migrates_conservatively(self):
-        value = config.Config.from_json(config.migrate({'version': 1}))
+        data = config.migrate({'version': 1})
+        value = config.Config.from_json(data)
         self.assertEqual(value.diarization_backend, 'auto')
-        self.assertEqual(config.CONFIG_VERSION, 2)
+        self.assertEqual((data['version'], value.custom_models), (config.CONFIG_VERSION, []))
 
     def test_explicit_community_does_not_silently_run_legacy(self):
         from scriba.app import voices

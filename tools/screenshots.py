@@ -3,7 +3,7 @@
 engine, no network: tests/fake_engines.py), to be looked at before a page
 is called done (the template's docs/01-filosofia.md, "Come si presenta").
 
-    python tools/screenshots.py [--out FOLDER] [--lang it|en] [--scale 2] [--only NAME...]
+    python tools/screenshots.py [--out FOLDER] [--lang CODE] [--scale 2] [--only NAME...]
 
 One PNG per state in FOLDER (by default ./screenshots): the models missing, Transcribe
 empty, Transcribe with a video chosen, the work going, the Result in the
@@ -16,7 +16,9 @@ devices open), recording with its levels, with a warning, and the long
 case (seven devices with long names, both sides open); the whole transcript on its
 page (top, middle, dark); the preferences' files of terms (one too long to
 fit whole, one missing; light and dark); the Result of a transcript largely
-doubtful, with its banner (light and dark); the update window with this
+doubtful, with its banner (light and dark); the user's own whisper models
+on the models page (normal and long: long names, one cut short, one not
+downloaded, a row open) and one of them chosen on Transcribe; the update window with this
 version's notes, offered, downloading, failed, waiting and portable (light
 and dark). Each window is opened, drawn, photographed and
 destroyed by the script, almost transparent while it is on the screen
@@ -41,15 +43,18 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 STATES = ("models", "models-downloading", "empty", "setup-video", "cards-testing", "cards-left-out", "working", "result", "result-long",
           "preferences", "dark", "record", "record-going", "record-warning", "record-long", "balance", "transcript",
-          "terms", "result-doubtful", "update", "teams-result", "record-muted", "result-notes", "result-notes-open", "community")
+          "terms", "result-doubtful", "update", "teams-result", "record-muted", "result-notes", "result-notes-open", "community",
+          "models-custom", "setup-custom")
 GHOST = 0.02            # the window's opacity on the screen while it is drawn and photographed
 
 
 def main(argv=None) -> int:
+    from scriba.app import interface_languages
+
     default = ROOT / "screenshots"
     parser = argparse.ArgumentParser(description="Photograph the window's states with made-up data.")
     parser.add_argument("--out", type=Path, default=default)
-    parser.add_argument("--lang", default="it", choices=("it", "en"))
+    parser.add_argument("--lang", default="it", choices=interface_languages.LANGUAGES)
     parser.add_argument("--scale", type=float, default=1.0)
     parser.add_argument("--only", nargs="*", choices=STATES, default=None)
     parser.add_argument("--visible", action="store_true", help="the windows fully opaque on the screen")
@@ -298,6 +303,83 @@ class Shots:
             window.destroy()
         hold.set()
         app.downloads.shutdown()
+
+    def custom_models(self, folder: Path, long: bool) -> list[dict]:
+        """Made-up whisper models of the user's, as the settings keep them:
+        files of the right size whose zeros are past their end (fake_engines)."""
+        import hashlib
+
+        import fake_engines
+
+        from scriba.app import custom_models
+        folder.mkdir(parents=True, exist_ok=True)
+        site = "https://huggingface.co/esempio/{}/resolve/" + "c" * 40 + "/ggml-model-q5_0.bin"
+        made = [("whisper-small-it (ggml-model-q5_0)", 175_209_680, site.format("whisper-small-it-ggml"), "mit",
+                 {"layers": 12, "text_layers": 12, "ftype": 8}, ""),
+                ("Modello del cantiere", 538_000_000, "", "", {"layers": 32, "text_layers": 2, "mels": 128, "ftype": 8},
+                 "")]
+        if long:
+            made = [(("whisper-large-v3-distil-it affinato per le riunioni di coordinamento dei cantieri di impianti "
+                      "elettrici e speciali (ggml-model-q5_0)"), 537_819_875,
+                     site.format("whisper-large-v3-distil-it-riunioni-di-coordinamento-cantieri-ggml"), "apache-2.0",
+                     {"layers": 32, "text_layers": 2, "mels": 128, "ftype": 8}, ""),
+                    *made,
+                    ("Copia interrotta del modello medio", 500_000_000, "", "", {"layers": 24, "text_layers": 24},
+                     "cut"),
+                    ("whisper-medium-it (ggml-model-q8_0)", 823_369_796, site.format("whisper-medium-it-ggml"), "mit",
+                     {"layers": 24, "text_layers": 24, "ftype": 7}, "absent")]
+        out = []
+        for name, size, url, licence, shape, how in made:
+            sha = hashlib.sha256(name.encode()).hexdigest()
+            path = folder / (f"{custom_models.identifier(sha)}-ggml-model.bin" if url else f"{name}.bin")
+            if how != "absent":
+                size = fake_engines.ggml_file(path, size, **shape)
+            if how == "cut":
+                with open(path, "r+b") as f:
+                    f.truncate(size // 2)
+                size //= 2
+            out.append(custom_models.Custom(custom_models.identifier(sha), name, str(path), sha, size, url,
+                                            licence).to_json())
+        return out
+
+    def models_custom(self):
+        from scriba.app.config import Config
+        for long, name in ((False, "01d-modelli-tuoi"), (True, "01e-modelli-tuoi-lunghi")):
+            cfg = Config()
+            app, tmp = self.app(None, cfg)
+            cfg.custom_models = self.custom_models(tmp / "models", long)
+            window = self.window(app)
+            window.show_models()
+            self.settle(1.0)
+            page = window.models
+            if long:
+                next(iter(page.custom_rows.values())).set_expanded(True)
+            self.settle(0.5)
+            scroll = self.scroller(page)
+            if scroll is not None:
+                adjustment = scroll.get_vadjustment()
+                adjustment.set_value(adjustment.get_upper())
+                self.settle(0.3)
+            self.photograph(window, name)
+            if long:
+                adjustment.set_value(adjustment.get_upper() - 2 * adjustment.get_page_size())
+                self.settle(0.3)
+                self.photograph(window, name + "-alto")
+            window.destroy()
+
+    def setup_custom(self):
+        """A model of the user's chosen on Transcribe, its long name in the row."""
+        import fake_engines
+
+        from scriba.app.config import Config
+        from scriba.app.engines import ffmpeg
+        cfg = Config(measured_device=fake_engines.CARD.name)
+        app, tmp = self.app({"media": ffmpeg.Media(3725.0, 1, False, 0)}, cfg)
+        cfg.custom_models = self.custom_models(tmp / "models", True)
+        cfg.quality = cfg.custom_models[0]["id"]
+        window = self.opened(app, tmp)
+        self.photograph(window, "03c-trascrivi-modello-tuo")
+        window.destroy()
 
     def empty(self):
         app, _tmp = self.app()

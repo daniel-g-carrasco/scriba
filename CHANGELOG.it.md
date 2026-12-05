@@ -1,5 +1,21 @@
 # Novità di Scriba
 
+## [0.1.17] - 2026-12-06
+
+### Aggiunte
+- Google Meet nel browser è seguito come Teams: inizio e fine della call (con lo stop automatico e «Solo la call»), il microfono che la call usa, il microfono spento in Meet, i nomi dei partecipanti, chi parla e il titolo della scheda.
+- Trascrizione in 43 lingue scelte in base all’accuratezza pubblicata di Whisper, più il riconoscimento automatico.
+- L’interfaccia è disponibile anche in spagnolo, portoghese, francese e tedesco.
+- Modelli Whisper personalizzati: un file ggml sul computer o un file su Hugging Face, controllati prima dell’uso. Se un modello non si può usare, trascrive Fast e il risultato dice perché.
+
+### Modifiche
+- Il titolo proposto per la riunione viene solo dalla call: il titolo di Teams o di Meet, altrimenti «Call con …» con i nomi dei partecipanti. Se non c’è nessuno dei due resta la data: una frase della conversazione non diventa mai il titolo.
+
+### Correzioni
+- Con la scelta automatica Scriba non apre più il microfono di cuffie Bluetooth inutilizzate, che le portava in qualità telefonica e le faceva frusciare anche fuori dalle call. Se è l’unico microfono, la riga del dispositivo lo dice.
+- Scriba trova di nuovo l’indicatore del microfono di Windows su Windows 11 24H2, dove è cambiato, per seguire il microfono spento nella call.
+- Un elemento di Teams che sparisce mentre viene letto non riempie più il registro degli errori.
+
 ## [0.1.16] - 2026-11-27
 
 ### Correzioni

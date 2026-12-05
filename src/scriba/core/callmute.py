@@ -10,6 +10,13 @@ with the shortcut and "App che usano il microfono: ...". A 25-minute log
 caught four changes within a second; three readings out of about 1500
 failed and came back the second after (app/callmute.py reads it).
 
+On Windows 11 24H2 (build 26100, Italian) the indicator was found again
+on 04/12/2026 with another class and a name that begins with the word
+"Privacy" before "Microfono in uso da:" (a microphone opened by a program
+that cannot be muted from Windows); microphone_line looks past that word.
+Whether that build still writes "Audio disattivato" while Teams is muted
+is not verified yet: a text without the words gives UNKNOWN.
+
 The English words are NOT verified: "Microphone ... muted / unmuted" is a
 guess at Windows 11's English text, and any other text, any other language,
 gives UNKNOWN, which changes nothing.
@@ -22,6 +29,9 @@ from __future__ import annotations
 
 MUTED, UNMUTED, UNKNOWN = "muted", "unmuted", "unknown"
 
+MICROPHONE_WORDS = ("microfono", "microphone")     # how the indicator's line about the microphone begins
+HEADINGS = ("privacy",)                             # a word before it (build 26100, 04/12/2026)
+
 # the first line of the indicator's name, lower case: (starts with, word, state);
 # the first word that matches wins, so "disattivato" is looked for before "attivato"
 WORDS = (
@@ -33,12 +43,24 @@ WORDS = (
 )
 
 
+def microphone_line(name: str | None) -> str:
+    """The line of a tray icon's name that speaks of the microphone, lower
+    case: its first line, or what follows a heading word ("Privacy") on
+    that line or the next; "" when the icon is not the microphone's."""
+    lines = [line.strip().lower() for line in (name or "").strip().splitlines() if line.strip()]
+    if not lines:
+        return ""
+    first, words = lines[0], lines[0].split(None, 1)
+    if words[0] in HEADINGS:
+        # "Privacy Microfono in uso da:" on 04/12/2026; a heading alone on its line is taken too
+        first = words[1] if len(words) > 1 else lines[1] if len(lines) > 1 else ""
+    return first if first.startswith(MICROPHONE_WORDS) else ""
+
+
 def state_of(name: str | None) -> str:
     """MUTED, UNMUTED or UNKNOWN from the indicator's name (None: there is
     no indicator, no app uses the microphone)."""
-    if not name:
-        return UNKNOWN
-    first = name.strip().splitlines()[0].strip().lower() if name.strip() else ""
+    first = microphone_line(name)
     for start, word, state in WORDS:
         if first.startswith(start) and word in first.replace(":", " ").split():
             return state

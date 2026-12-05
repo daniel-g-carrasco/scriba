@@ -14,6 +14,18 @@ from scriba.app.model_downloads import ModelDownloads
 from scriba.app.task import Cancelled, check
 
 
+def _setup_spin(condition, flush, timeout=3.0):
+    """Until `condition` holds, the observers' callbacks run meanwhile."""
+    import time
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        flush()
+        if condition():
+            return True
+        time.sleep(0.01)
+    return condition()
+
+
 class Backend:
     def __init__(self, folder):
         self.models_dir = Path(folder)
@@ -107,6 +119,79 @@ class DownloadTest(unittest.TestCase):
         self.assertEqual(self.backend.calls, [models.WHISPER_TURBO.key])
         self.assertTrue(self.downloads.busy)
 
+    def test_a_model_taken_out_while_queued_is_never_downloaded(self):
+        self.backend.hold = True
+        self.downloads.download(models.WHISPER_TURBO)
+        self.assertTrue(self.backend.entered.wait(1))
+        self.downloads.download(models.WHISPER_LARGE)
+        stopped = self.downloads.forget(models.WHISPER_LARGE.key)
+        self.assertTrue(stopped.is_set())                    # nothing of it was being written
+        self.assertEqual(self.downloads.queued_keys, (models.WHISPER_TURBO.key,))
+        self.assertEqual(self.downloads.state.total, models.WHISPER_TURBO.size)
+        self.backend.finish.set()
+        self.assertTrue(self.downloads.wait(3))
+        self.assertEqual(self.backend.calls, [models.WHISPER_TURBO.key])
+
+    def test_the_transfer_of_a_model_taken_out_stops_and_the_queue_goes_on(self):
+        self.backend.hold = True
+        self.downloads.download(models.WHISPER_LARGE)
+        self.assertTrue(self.backend.entered.wait(1))
+        self.downloads.download(models.SILERO_VAD)
+        self.backend.hold = False                            # the next one runs through; this one is held already
+        stopped = self.downloads.forget(models.WHISPER_LARGE.key)
+        self.assertTrue(stopped.wait(3))
+        self.assertTrue(self.backend.cancelled.is_set())
+        self.assertTrue(self.downloads.wait(3))
+        self.assertEqual(self.backend.calls, [models.WHISPER_LARGE.key, models.SILERO_VAD.key])
+        self.assertNotIn(models.WHISPER_LARGE.key, self.backend.available)
+        self.assertEqual(self.downloads.state.phase, "ready")
+        self.assertFalse(self.cfg.models_download_paused)    # taking a model out is no pause
+
+    def test_a_model_taken_out_as_its_download_ends_never_takes_the_next_one_with_it(self):
+        # the second review: A taken out between the check after its download
+        # and its leaving the queue; B, next, came out without being downloaded
+        self.backend.hold = True
+        self.downloads.download(models.WHISPER_LARGE)
+        self.assertTrue(self.backend.entered.wait(1))
+        self.downloads.download(models.SILERO_VAD)
+        original, events, removers = self.downloads._stopped, [], []
+
+        def stopped(model):
+            result = original(model)
+            if model is models.WHISPER_LARGE and not removers:
+                # the user takes A out from another thread at this very moment
+                remover = threading.Thread(target=lambda: events.append(self.downloads.forget(model.key)))
+                removers.append(remover)
+                remover.start()
+                remover.join(0.3)
+            return result
+        self.downloads._stopped = stopped
+        self.backend.hold = False
+        self.backend.finish.set()
+        self.assertTrue(self.downloads.wait(3))
+        self.assertEqual(self.backend.calls, [models.WHISPER_LARGE.key, models.SILERO_VAD.key])
+        self.assertIn(models.SILERO_VAD.key, self.backend.available)
+        removers[0].join(2)
+        self.assertTrue(events[0].wait(1))
+        self.assertEqual((self.downloads.queued_keys, self.downloads.state.phase), ((), "ready"))
+
+    def test_a_model_never_started_is_stopped_at_once_even_when_it_is_first_in_the_queue(self):
+        # the third review: A taken out while it downloads, then B, next in
+        # the queue, before A had stopped: B never ran, its event stayed off
+        self.backend.hold, self.backend.hold_cancel = True, True
+        self.downloads.download(models.WHISPER_LARGE)
+        self.assertTrue(self.backend.entered.wait(1))
+        self.downloads.download(models.SILERO_VAD)
+        first = self.downloads.forget(models.WHISPER_LARGE.key)
+        self.assertTrue(self.backend.cancelled.wait(2))         # A is stopping, not stopped yet
+        second = self.downloads.forget(models.SILERO_VAD.key)
+        self.assertTrue(second.is_set())                         # B was never written: at once
+        self.assertFalse(first.is_set())
+        self.backend.release_cancel.set()
+        self.assertTrue(first.wait(3))
+        self.assertTrue(self.downloads.wait(3))
+        self.assertEqual(self.backend.calls, [models.WHISPER_LARGE.key])
+
     def test_pause_keeps_the_partial_file_and_persists_the_choice(self):
         partial = self.backend.models_dir / (models.WHISPER_TURBO.filename + ".part")
         partial.write_bytes(b"partial data")
@@ -175,6 +260,66 @@ class DownloadTest(unittest.TestCase):
         self.downloads.resume()
         self.assertTrue(self.downloads.wait(3))
         self.assertEqual(self.downloads.state.phase, "ready")
+
+    def failed_first(self):
+        """The first model of two failed: the queue stands, said in error."""
+        self.backend.hold = True
+        self.downloads.download(models.WHISPER_LARGE)
+        self.assertTrue(self.backend.entered.wait(1))
+        self.downloads.download(models.SILERO_VAD)
+        self.backend.hold, self.backend.failure = False, OSError("no room")
+        self.backend.finish.set()
+        self.assertTrue(self.downloads.wait(3))
+        self.assertEqual((self.downloads.state.phase, self.downloads.state.model_key),
+                         ("error", models.WHISPER_LARGE.key))
+        self.backend.failure = None
+
+    def test_taking_out_the_model_that_failed_lets_the_queue_go_on(self):
+        # the fourth review: Silero waited for ever, the state still in error
+        self.failed_first()
+        self.downloads.forget(models.WHISPER_LARGE.key)
+        self.assertTrue(_setup_spin(lambda: self.downloads.state.phase == "ready", self.flush))
+        self.assertEqual(self.backend.calls, [models.WHISPER_LARGE.key, models.SILERO_VAD.key])
+        self.assertEqual(self.downloads.state.error, "")
+
+    def test_taking_out_the_model_that_failed_keeps_the_user_s_pause(self):
+        self.failed_first()
+        self.cfg.models_download_paused = True
+        self.downloads.forget(models.WHISPER_LARGE.key)
+        self.assertEqual((self.downloads.state.phase, self.downloads.queued_keys),
+                         ("paused", (models.SILERO_VAD.key,)))
+        self.assertEqual(self.backend.calls, [models.WHISPER_LARGE.key])
+
+    def test_taking_out_the_last_model_that_failed_says_the_queue_is_empty(self):
+        self.backend.failure = OSError("no room")
+        self.downloads.download(models.WHISPER_LARGE)
+        self.assertTrue(self.downloads.wait(3))
+        self.downloads.forget(models.WHISPER_LARGE.key)
+        self.assertEqual((self.downloads.state.phase, self.downloads.state.error, self.downloads.queued_keys),
+                         ("ready", "", ()))
+
+    def test_a_model_taken_out_while_its_failure_is_being_said_lets_the_queue_go_on(self):
+        # the fifth review: taken out after the failure and before the queue
+        # says it, the worker still alive; Silero waited for ever and the
+        # event that lets the first model's files go never came
+        from unittest import mock
+
+        from scriba.app import model_downloads
+        self.backend.failure = OSError("no room")
+        events, alive = [], []
+
+        def complain(_where, _error):
+            alive.append(threading.current_thread().is_alive() and self.downloads.busy)
+            self.backend.failure = None
+            events.append(self.downloads.forget(models.WHISPER_LARGE.key))
+        with mock.patch.object(model_downloads, "complain", complain):
+            self.downloads.download(models.WHISPER_LARGE)
+            self.downloads.download(models.SILERO_VAD)
+            self.assertTrue(_setup_spin(lambda: self.downloads.state.phase == "ready", self.flush))
+        self.assertEqual(alive, [True])
+        self.assertTrue(events[0].wait(1))
+        self.assertEqual(self.backend.calls, [models.WHISPER_LARGE.key, models.SILERO_VAD.key])
+        self.assertEqual((self.downloads.state.error, self.downloads.queued_keys), ("", ()))
 
     def test_observers_are_dispatched_and_can_unsubscribe_without_stopping_work(self):
         seen = []

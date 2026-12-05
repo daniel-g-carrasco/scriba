@@ -3,10 +3,12 @@ Automation through COM and ctypes, and followed once a second while a
 recording asks for it (core/callmute.py says what the words mean).
 
 The indicator is a descendant of the taskbar's window (class Shell_TrayWnd)
-with the AutomationId "SystemTrayIcon" and the class
-"SystemTray.AccentButton", whose name begins with the word for microphone;
-found the same way PowerShell's System.Windows.Automation found it on
-2026-11-13. Windows only; one IUIAutomation per thread (COM's apartment).
+with the AutomationId "SystemTrayIcon" and one of INDICATOR_CLASSES, whose
+name speaks of the microphone (core/callmute.py, microphone_line); found
+the same way PowerShell's System.Windows.Automation found it on 2026-11-13
+("SystemTray.AccentButton", "Microfono ...") and on 2026-12-04, Windows 11
+build 26100 ("SystemTray.AccentText", "Privacy" then "Microfono in uso
+da:"). Windows only; one IUIAutomation per thread (COM's apartment).
 
 Every COM method is called through its slot in the interface's table, with
 the argument and result types set (UIAutomationClient.h's order).
@@ -26,14 +28,14 @@ from scriba.core import callmute
 EVERY_S = 1.0
 TRAY_CLASS = "Shell_TrayWnd"
 INDICATOR_ID = "SystemTrayIcon"
-INDICATOR_CLASS = "SystemTray.AccentButton"
-MICROPHONE_WORDS = ("microfono", "microphone")      # the name's first word: the microphone's indicator
+INDICATOR_CLASSES = ("SystemTray.AccentButton", "SystemTray.AccentText")
 
 UIA_AUTOMATION_ID = 30011       # UIA_AutomationIdPropertyId
 TREE_SCOPE_DESCENDANTS = 4
 VT_BSTR = 8
 CLSCTX_INPROC_SERVER = 1
 RPC_E_CHANGED_MODE = 0x80010106
+UIA_E_ELEMENTNOTAVAILABLE = 0x80040201
 
 # slots in the interfaces' tables (IUnknown takes 0-2)
 IUIA_ELEMENT_FROM_HANDLE, IUIA_CREATE_PROPERTY_CONDITION = 6, 23
@@ -70,9 +72,17 @@ def _release(pointer) -> None:
         ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(table[2])(pointer)
 
 
+class ElementGone(OSError):
+    """UIA_E_ELEMENTNOTAVAILABLE: the element went away between finding it
+    and reading it (a tray icon or a tile that changed, a window that
+    closed). An expected missed reading, not a fault: the element is
+    skipped, and the next reading finds the screen as it is now."""
+
+
 def _checked(hr: int, what: str) -> None:
     if hr < 0:
-        raise OSError(f"{what}: 0x{hr & 0xffffffff:08X}")
+        error = ElementGone if hr & 0xffffffff == UIA_E_ELEMENTNOTAVAILABLE else OSError
+        raise error(f"{what}: 0x{hr & 0xffffffff:08X}")
 
 
 class Indicator:
@@ -147,11 +157,13 @@ class Indicator:
                 _checked(_method(found, ARRAY_ELEMENT, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))(
                     found, i, ctypes.byref(element)), "GetElement")
                 try:
-                    if self._text(element, ELEMENT_CLASS_NAME) != INDICATOR_CLASS:
+                    if self._text(element, ELEMENT_CLASS_NAME) not in INDICATOR_CLASSES:
                         continue
                     name = self._text(element, ELEMENT_NAME)
-                    if name.strip().lower().startswith(MICROPHONE_WORDS):
+                    if callmute.microphone_line(name):
                         return name
+                except ElementGone:
+                    continue
                 finally:
                     _release(element)
             return None

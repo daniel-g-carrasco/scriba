@@ -40,6 +40,19 @@ class WordsTest(unittest.TestCase):
         self.assertEqual(callmute.state_of("Microphone Muted: Microsoft Teams"), callmute.MUTED)
         self.assertEqual(callmute.state_of("Microphone Unmuted: Microsoft Teams"), callmute.UNMUTED)
 
+    def test_the_indicator_of_build_26100_is_found_past_its_privacy_heading(self):
+        # the first line read on 04/12/2026, Windows 11 26100 in Italian, a program that cannot be muted
+        # holding the microphone: the indicator is the microphone's, its state unknown
+        in_use = "Privacy Microfono in uso da:\nprova.exe"
+        self.assertEqual(callmute.microphone_line(in_use), "microfono in uso da:")
+        self.assertEqual(callmute.state_of(in_use), callmute.UNKNOWN)
+        self.assertEqual(callmute.microphone_line("Privacy\nMicrofono in uso da:"), "microfono in uso da:")
+        for other in ("Rete Esempio", "Privacy Posizione in uso da:", "Privacy", "", None):
+            self.assertEqual(callmute.microphone_line(other), "", other)
+        # the 13/11/2026 texts read as before; the same words past the heading would read the same
+        self.assertEqual(callmute.microphone_line(MUTED_IT), "microfono audio disattivato: microsoft teams")
+        self.assertEqual(callmute.state_of("Privacy " + MUTED_IT), callmute.MUTED)
+
     def test_a_failed_reading_keeps_the_last_state_and_no_indicator_is_unknown(self):
         reading = callmute.Reading()
         self.assertEqual(reading.failed(), callmute.UNKNOWN)

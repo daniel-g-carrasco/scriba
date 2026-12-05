@@ -65,6 +65,72 @@ class TailCutTest(unittest.TestCase):
             self.assertEqual(len(list(root.glob("*.m4a"))), 1)
             self.assertAlmostEqual(ffmpeg.probe(next(root.glob("*.m4a"))).duration, 7, delta=.2)
 
+    def test_with_mixes_in_two_languages_listening_cut_and_balance_take_the_same_one(self):
+        # the fourth review: interface in English, the meeting's mix made in
+        # Italian with its balance saved, and an English one beside it
+        from unittest import mock
+
+        from fake_engines import made_result
+
+        from scriba.app import interface_languages
+        from scriba.core.segments import Segment
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(
+                interface_languages, "translations", lambda message: {"together", "insieme"}):
+            root = Path(folder)
+            takes = [recording.Take("m", "me", "Mic", flac(root / "m.flac", 9, .1)),
+                     recording.Take("o", "others", "Out", flac(root / "o.flac", 9, .2, 660))]
+            source = recording.join(takes, root, "recording", call_range=(2, 7))
+            english = recording.listening_mix(source)
+            self.assertEqual(english.name, "recording_together.m4a")
+            italian = english.with_name("recording_insieme.m4a")
+            italian.write_bytes(english.read_bytes())
+            atomic.write_json(jobs._balance_state(italian), {"balance": 0.5}, keep_backup=False)
+            copies = jobs.listening_copies(root, "recording")
+            self.assertEqual(copies.current(), italian)                  # the one with the user's balance
+            media = ffmpeg.probe(source)
+            self.assertEqual(jobs.listening_copy(source, media), italian)
+            self.assertEqual(cuts.change(source, 2, 7), source)          # the cut rewrites that one
+            self.assertEqual(sorted(p.name for p in root.glob("*.m4a")), [italian.name])
+            self.assertEqual(jobs.saved_listening_balance(italian), 0.5)
+            self.assertAlmostEqual(ffmpeg.probe(italian).duration, 5, delta=.2)
+            english.write_bytes(italian.read_bytes())                    # an English one again, beside it
+            result = made_result(root, source, [Segment(0, 2, "Hello.", "Speaker 1")])
+            result.listen = english                                      # whatever the meeting last heard
+            jobs.save_balance(result, -0.4)                              # the balance takes the same one too
+            self.assertEqual((result.listen, sorted(p.name for p in root.glob("*.m4a"))), (italian, [italian.name]))
+            self.assertEqual(jobs.saved_listening_balance(italian), -0.4)
+            self.assertEqual(jobs.open_session(result.session)[0].listen, italian)
+
+    def test_with_muted_stretches_and_two_valid_mixes_the_listening_takes_the_user_s_one_too(self):
+        # the fifth review: with the call's mute, the listening took the
+        # English mix while the cut and the balance took the Italian one
+        from unittest import mock
+
+        from fake_engines import made_result
+
+        from scriba.app import interface_languages
+        from scriba.core.segments import Segment
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(
+                interface_languages, "translations", lambda message: {"together", "insieme"}):
+            root = Path(folder)
+            takes = [recording.Take("m", "me", "Mic", flac(root / "m.flac", 9, .1), muted=((3.0, 5.0),)),
+                     recording.Take("o", "others", "Out", flac(root / "o.flac", 9, .2, 660))]
+            source = recording.join(takes, root, "recording")
+            media = ffmpeg.probe(source)
+            self.assertTrue(media.has_call_mute)
+            english = recording.listening_mix(source)
+            self.assertTrue(ffmpeg.probe(english).call_mute_applied)          # a valid mix: the mute applied
+            italian = english.with_name("recording_insieme.m4a")
+            italian.write_bytes(english.read_bytes())                        # valid too
+            atomic.write_json(jobs._balance_state(italian), {"balance": 0.5}, keep_backup=False)
+            copies = jobs.listening_copies(root, "recording")
+            self.assertEqual(copies.current(), italian)
+            self.assertEqual(jobs.listening_copy(source, media), italian)    # the same one as the cut's
+            result = made_result(root, source, [Segment(0, 2, "Hello.", "Speaker 1")])
+            result.listen = english
+            jobs.save_balance(result, 0.2)
+            self.assertEqual(jobs.open_session(result.session)[0].listen, italian)
+
     def test_a_legacy_cut_gets_its_interval_from_the_checkpoint(self):
         from dataclasses import replace
 

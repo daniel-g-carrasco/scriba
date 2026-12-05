@@ -52,9 +52,29 @@ class OptionsTest(unittest.TestCase):
         self.assertEqual(made[0].terms, ("Cantiere Esempio",))
         self.assertEqual([os.path.basename(p) for p in made[0].term_files], ["a.txt", "b.txt"])
 
+    def test_a_model_file_given_by_hand_that_is_not_there_stops_with_its_reason(self):
+        # the fallback on Fast is for the models kept in the settings: a file
+        # typed on the command line that is missing is a mistake to say
+        from unittest import mock
+
+        from scriba.app import jobs
+        missing = os.path.join(tempfile.gettempdir(), "scriba-no-such-model", "ggml-model.bin")
+        args = self.parse("--model", missing)
+        said = io.StringIO()
+        with mock.patch.object(jobs, "run", side_effect=AssertionError("no work without its model")),                 contextlib.redirect_stderr(said), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.transcribe(args), cli.FAILED)
+        self.assertIn("ggml-model.bin", said.getvalue())
+
+    def test_the_catalogue_s_models_are_the_ones_the_benchmark_offers(self):
+        from scriba.app import models
+        self.assertEqual(cli.build_parser().parse_args(["benchmark", "--model", "large"]).model, "large")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            cli.build_parser().parse_args(["benchmark", "--model", "tiny"])
+        self.assertEqual(tuple(models.WHISPER), ("turbo", "large"))
+
     def test_a_wrong_option_is_argparse_s_exit_2(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
-            self.parse("--language", "fr")
+            self.parse("--language", "invalid")
         self.assertEqual(caught.exception.code, cli.USAGE)
 
     def test_the_benchmark_runs_on_the_sample_unless_a_recording_is_given(self):

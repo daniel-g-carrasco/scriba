@@ -9,11 +9,11 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
-from scriba.app import jobs, process, recording
+from scriba.app import interface_languages, jobs, process, recording
 from scriba.app.engines import ffmpeg
 from scriba.app.task import Failure, check
 from scriba.data import atomic, edits, files
-from scriba.i18n import _, translation_for
+from scriba.i18n import _
 
 
 @dataclass(frozen=True)
@@ -26,16 +26,14 @@ class Cut:
     proposal: tuple[float, float]
 
 
-def _words(key: str) -> set[str]:
-    return {translation_for(language).gettext(key) for language in ("en", "it")} | {_(key)}
-
-
 def _archived(source: Path, media: ffmpeg.Media) -> Path | None:
     expected = Path(media.trim_original).stem
     if not expected:
-        terms = "|".join(re.escape(word) for word in _words("trimmed"))
+        terms = "|".join(re.escape(word) for word in interface_languages.translations("trimmed"))
         expected = re.sub(rf"_(?:{terms})(?:_R\d+)?$", "", source.stem)
-    for revisions in ("Previous revisions", "Revisioni precedenti", jobs.revisions_folder()):
+    current = jobs.revisions_folder()
+    previous = interface_languages.translations("Previous revisions") - {current}
+    for revisions in (current, *sorted(previous)):
         folder = source.parent / revisions
         if not folder.is_dir() or folder.is_symlink():
             continue
@@ -165,13 +163,9 @@ def change(source: Path, start: float, end: float, cancelled=None) -> Path:
     if cut.selection == (start, end):
         return source
     full = (start, end) == (0, cut.duration)
-    suffixes = _words("together")
-    candidates = [folder / f"{source.stem}_{suffix}.m4a" for suffix in sorted(suffixes)]
-    mix = next((path for path in candidates if path.is_file()), folder / f"{source.stem}_{_('together')}.m4a")
-    suffix = "|".join(re.escape(word) for word in sorted(suffixes))
-    derived_mix = re.compile(rf"{re.escape(source.stem)}_(?:{suffix})(?:_R\d+)?\.m4a")
-    earlier_copies = [path for path in folder.glob("*.m4a")
-                      if path.name != mix.name and not path.is_symlink() and derived_mix.fullmatch(path.name)]
+    copies = jobs.listening_copies(folder, source.stem)
+    mix = copies.current()
+    earlier_copies = [path for path in copies.present if path.name != mix.name]
     balance = jobs.saved_listening_balance(mix)
     with edits.prepare(folder) as stage:
         if full:

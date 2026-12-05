@@ -49,3 +49,63 @@ ISO 8601 strings. Durations and line times are seconds unless the field says
 
 Exit status 0 is success. Exit status 1 is a meeting or file error. Exit
 status 2 is a usage error. Errors go to standard error and have no JSON body.
+
+# Your own whisper models
+
+Besides Fast (large-v3-turbo) and Precise (large-v3), Scriba can use a
+whisper model of your own, for example one fine-tuned for Italian or for a
+technical field. The engine is whisper.cpp, which reads one format: its
+ggml `.bin` files, in f16 or quantised (q4_0, q5_0, q5_1, q8_0 and the
+k-quants). GGUF files and the PyTorch, Transformers (safetensors) and
+CTranslate2 checkpoints are refused with a sentence that says so.
+
+In the window, the Models page has **Your Whisper Models**: *Add a File…*
+takes a ggml file on this computer (it stays where it is), *Add from
+Hugging Face…* takes `owner/repository/file.bin` or the file's address. The
+download is fixed to the repository's current commit and checked against
+the SHA-256 Hugging Face publishes; its first 64 KB are read first, so a
+file in another format is refused before it is downloaded. The model is
+then offered under Quality, next to Fast and Precise.
+
+On the command line, give the file:
+
+```
+scriba transcribe meeting.mka --model C:\models\ggml-model-q5_0.bin
+```
+
+Before every transcription the file is read as whisper.cpp reads it: its
+mel bands (80, or 128 for the large-v3 family), whether it knows other
+languages than English, and every tensor to the end of the file, each by
+the name whisper.cpp looks up for those layers and of its declared size.
+The weights themselves are not tried until a transcription loads them: a
+file that passes and that whisper-cli still refuses then falls back on
+Fast like the rest. In the
+window, a model kept in the settings that cannot be used (moved, cut
+short, English only with another language) does not stop the work: Fast
+takes its place and the result says why. On the command line the file is
+the one you typed: if it is missing or is not a whisper model the command
+stops with exit status 1 and the reason, before any work; English only
+with another language, or a model whisper-cli refuses, falls back on Fast
+there too, and the note says so. The speed measured with each model is
+kept under its own name, so the estimates of one model never come from
+another.
+
+The fallback needs Fast already downloaded: when it is not, the work
+stops and says both reasons, the custom model's and Fast's missing.
+
+## Converting a model that is not in ggml
+
+A model published only for Transformers is converted with whisper.cpp's own
+script, which needs Python with PyTorch and OpenAI's whisper repository for
+the mel filters:
+
+```
+git clone https://github.com/openai/whisper
+git clone https://github.com/ggml-org/whisper.cpp
+git clone https://huggingface.co/<owner>/<model>
+python whisper.cpp/models/convert-h5-to-ggml.py <model> whisper .
+whisper-quantize ggml-model.bin ggml-model-q5_0.bin q5_0
+```
+
+The last step is optional: q5_0 takes about a third of the f16 file's
+space and memory, with text close to it.

@@ -105,6 +105,24 @@ class WindowTest(unittest.TestCase):
     def state(self, window) -> str:
         return window.transcribe.stack.get_visible_child_name()
 
+    def test_a_custom_model_chosen_starts_without_fast_when_the_voices_are_off(self):
+        # the third review: "Transcribe" was off, Fast asked for, though the
+        # work needs only the speech filter and the model chosen
+        from scriba.app import custom_models
+        path = self.tmp / "whisper-it.bin"
+        path.write_bytes(fake_engines.ggml_model())
+        custom = custom_models.from_file(path)
+        custom_models.add(self.app.cfg, custom)
+        self.app.cfg.speakers = False
+        self.engines._missing = [models.WHISPER_TURBO]
+        window = self.opened()
+        page = window.transcribe
+        self.assertTrue(_setup.spin(lambda: page.start_button.get_sensitive()))
+        self.assertFalse(page.models_needed.get_visible())
+        page.quality_row.set_selected(0)                            # Fast chosen on the row: then it is needed
+        self.assertTrue(_setup.spin(lambda: not page.start_button.get_sensitive()))
+        self.assertTrue(page.models_needed.get_visible())
+
     def test_the_main_menu_opens_the_error_log(self):
         window = self.window()
         model = window.menu_button().get_menu_model()

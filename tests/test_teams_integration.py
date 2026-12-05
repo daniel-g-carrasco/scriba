@@ -25,7 +25,7 @@ class PersistenceTest(unittest.TestCase):
         recorder._teams_people = 0
         recorder._teams_remotes = {}
         recorder._teams_summary = teams.ReadingSummary()
-        recorder.teams_names = True
+        recorder.teams_names, recorder.follow_call = True, False
         at = [0.0]
         recorder.elapsed = lambda: at[0]
         recorder.teams_reading(Reading("ready", ("Ada Example",), 8))

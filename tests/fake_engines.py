@@ -6,7 +6,9 @@ opens them, and the names write new ones next to them)."""
 
 from __future__ import annotations
 
+import io
 import random
+import struct
 import threading
 import time
 from pathlib import Path
@@ -14,7 +16,7 @@ from pathlib import Path
 from scriba.app import backend, jobs, models
 from scriba.app.engines import ffmpeg, whisper
 from scriba.app.task import check
-from scriba.core import segments as seg, speakers
+from scriba.core import ggml, segments as seg, speakers
 from scriba.data import files, markdown, session as sessions, srt, txt
 from scriba.i18n import _
 
@@ -30,6 +32,43 @@ SENTENCES = (
     "Chiaro, grazie.",
     "Allora passiamo al fotovoltaico: la copertura del capannone regge il carico?",
 )
+
+
+def ggml_model(vocabulary=51865, mels=80, ftype=1, tensors=None, layers=1, text_layers=1, last=6,
+               without_last=False, names=None) -> bytes:
+    """A whisper model in ggml as small as it gets: its eleven numbers, its
+    mel filters, three tokens and the tensors whisper.cpp asks for its
+    layers, by their names, of six f32 each (`tensors`: the first of them
+    only, or more with names of no model; `names`: other names), the last
+    of `last` f32 (`without_last`: its data left out, for the caller to
+    give its length)."""
+    out = io.BytesIO()
+    out.write(ggml.MAGIC)
+    out.write(struct.pack("<11i", vocabulary, 1500, 384, 6, layers, 448, 384, 6, text_layers, mels, ftype))
+    out.write(struct.pack("<2i", mels, 2) + b"\0" * 4 * mels * 2)
+    out.write(struct.pack("<i", 3))
+    for token in (b"ciao", b" a", b" tutti"):
+        out.write(struct.pack("<I", len(token)) + token)
+    names = list(ggml.tensor_names(layers, text_layers) if names is None else names)
+    count = len(names) if tensors is None else tensors
+    names = (names + [f"extra.{n}" for n in range(count - len(names))])[:count]
+    for n in range(count):
+        name, elements = names[n].encode(), last if n == count - 1 else 6
+        out.write(struct.pack("<3i", 1, len(name), 0) + struct.pack("<i", elements) + name)
+        if n < count - 1 or not without_last:
+            out.write(b"\0" * 4 * elements)
+    return out.getvalue()
+
+
+def ggml_file(path: Path, size: int, **shape) -> int:
+    """A made-up whisper model of about `size` bytes, without writing them
+    (the last tensor's zeros are the file's own, past its end); its size."""
+    head = len(ggml_model(without_last=True, **shape))
+    last = max(1, (size - head) // 4)
+    with open(path, "wb") as out:
+        out.write(ggml_model(without_last=True, last=last, **shape))
+        out.truncate(head + 4 * last)
+    return head + 4 * last
 
 
 class FakeBackend(backend.Backend):

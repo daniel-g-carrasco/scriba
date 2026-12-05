@@ -50,6 +50,11 @@
   </requires>
 
   <releases>
+    <release version="0.1.17" date="2026-12-06" type="stable">
+      <description>
+        <p>Google Meet in the browser is followed like Teams, transcription covers 43 languages, the interface is also in Spanish, Portuguese, French and German, and Whisper models of your own can be used. An idle Bluetooth headset microphone is no longer opened.</p>
+      </description>
+    </release>
     <release version="0.1.16" date="2026-11-27" type="stable">
       <description>
         <p>Stopping a recording no longer stays on closing the files when an audio device stops responding: Scriba saves the audio recorded so far and continues.</p>

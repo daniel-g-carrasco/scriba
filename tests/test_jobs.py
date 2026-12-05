@@ -21,7 +21,7 @@ from test_engines import AUDIO, MODELS, real
 from scriba.app import jobs, meeting_folders, models
 from scriba.app.engines import audio, diarize, ffmpeg, vad, whisper
 from scriba.app.task import Cancelled, Failure
-from scriba.core import loudness
+from scriba.core import estimate, loudness
 from scriba.core.segments import Segment, Turn
 
 RATE = audio.RATE
@@ -73,6 +73,51 @@ class StandIns:
                 test.addCleanup(patcher.stop)
 
 
+class ListeningCopiesTest(unittest.TestCase):
+    def test_the_mixes_are_found_in_every_language_by_revision_and_never_through_a_link(self):
+        from scriba.app import interface_languages
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        words = sorted(interface_languages.translations("together"))
+        made = [f"call_{words[0]}_R02.m4a", f"call_{words[-1]}.m4a", f"call_{words[0]}_R01.m4a",
+                "call_other.m4a", f"other_{words[0]}.m4a"]
+        for name in made:
+            (folder / name).write_bytes(b"made up")
+        try:
+            os.symlink(folder / made[1], folder / f"call_{words[0]}_R03.m4a")
+        except (OSError, NotImplementedError):
+            pass                                                # no links here: the rest still holds
+        copies = jobs.listening_copies(folder, "call")
+        self.assertEqual([p.name for p in copies.present], [made[1], made[2], made[0]])
+        self.assertEqual({p.name for p in copies.names}, {f"call_{word}.m4a" for word in words})
+        self.assertIn(copies.default, copies.names)
+
+
+class ListeningChoiceTest(unittest.TestCase):
+    """The file to listen to, when the mix was made in another language
+    than the interface's now (the third review)."""
+
+    def setUp(self):
+        from scriba.app import interface_languages
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.source = self.folder / "call.mka"
+        self.source.write_bytes(b"the recording")
+        self.italian = self.folder / "call_insieme.m4a"            # made with the interface in Italian
+        self.italian.write_bytes(b"the mix")
+        self.enterContext(mock.patch.object(interface_languages, "translations",
+                                            lambda message: {"together", "insieme"}))
+
+    def test_without_muted_stretches_the_mix_of_another_language_is_the_one_heard(self):
+        media = ffmpeg.Media(60.0, 2, False, 0)                  # no muted stretch of the call
+        self.assertEqual(jobs.listening_copy(self.source, media), self.italian)
+        self.assertEqual(jobs.listening_copy(self.source), self.italian)
+
+    def test_the_cut_and_the_balance_choose_the_same_file(self):
+        copies = jobs.listening_copies(self.folder, "call")
+        self.assertEqual(copies.current(), self.italian)
+        self.italian.unlink()
+        self.assertEqual(copies.current(), copies.default)          # none there: the name to write
+
+
 class ChainTest(unittest.TestCase):
     def test_two_person_call_proposes_only_the_remote_name_and_reopens_with_the_reason(self):
         tracks = (ffmpeg.Track(0, "Mic", "me"), ffmpeg.Track(1, "Output", "others"))
@@ -88,6 +133,15 @@ class ChainTest(unittest.TestCase):
         reopened, _ = jobs.open_session(result.session)
         self.assertEqual(reopened.meeting_title, "Revised title")
         self.assertEqual(reopened.proposals, result.proposals)
+
+    def test_what_was_said_never_becomes_the_title(self):
+        StandIns(self)
+        said = whisper.Transcript([Segment(0.5, 4.0, " Sì, stavo spiegando come leggerlo il piano consegna di "
+                                                     "questa settimana con tutti voi.")], "it", None, None)
+        with mock.patch.object(whisper, "transcribe", lambda *a, **k: said):
+            result = jobs.run(jobs.Request(self.source, self.out, terms=("piano consegna",)))
+        self.assertIn("piano consegna", result.segments[0].text)
+        self.assertEqual(result.meeting_title, "")
 
     def test_two_person_call_can_name_a_single_remote_only_track(self):
         StandIns(self, tracks=(ffmpeg.Track(0, "Output", "others"),),
@@ -187,6 +241,33 @@ class ChainTest(unittest.TestCase):
         self.source = self.folder / "call.m4a"
         self.source.write_bytes(b"the user's recording")
         self.out = self.folder / "out"
+
+    def test_fast_s_speed_after_a_custom_model_refused_half_way_leaves_the_refused_attempt_out(self):
+        # the second review: the seconds whisper-cli spent refusing the
+        # model were timed as Fast's, and the next estimates were too long
+        import time
+
+        from fake_engines import ggml_model
+
+        from scriba.app import custom_models
+        StandIns(self)
+        path = self.folder / "whisper-it.bin"
+        path.write_bytes(ggml_model())
+        custom = custom_models.from_file(path)
+        answer, speeds = whisper.transcribe, self.folder / "speeds.json"
+
+        def transcribe(wav, options, *args, **kwargs):
+            if Path(options.model) == path.resolve():
+                time.sleep(1.0)                                  # a second of 20 s of audio, then refused
+                raise Failure("whisper-cli could not transcribe the audio.", "exit 1")
+            return answer(wav, options, *args, **kwargs)
+        with mock.patch.object(whisper, "transcribe", transcribe), mock.patch.object(models, "present",
+                                                                                   return_value=True),                 mock.patch.object(jobs, "complain"), mock.patch.object(estimate, "MIN_MEASURED_AUDIO", 10.0):
+            result = jobs.run(jobs.Request(self.source, self.out, model=custom.id, custom=custom), speeds_file=speeds)
+        self.assertTrue(any("could not use the model" in note for note in result.notes))
+        kept = jobs.load_speeds(speeds)
+        self.assertEqual(list(kept), [jobs.speed_key("turbo", "cpu")])
+        self.assertGreater(kept[jobs.speed_key("turbo", "cpu")], 40)   # with the refused second: 20 at most
 
     def test_the_lines_come_back_to_the_recording_s_times_with_their_voices_and_doubts(self):
         engines = StandIns(self)

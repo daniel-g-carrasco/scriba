@@ -53,16 +53,16 @@ from pathlib import Path
 from string import Formatter
 
 from scriba import PACKAGE_DIR, WINDOWS, __version__
-from scriba.core import balance_excerpt, callmute, echo as echo_logic, estimate, loudness, naming
+from scriba.core import balance_excerpt, callmute, echo as echo_logic, estimate, loudness, naming, speech_languages
 from scriba.core import segments as seg, speakers, terms as term_lists, timeline, words
 from scriba.core.paragraphs import paragraphs
 from scriba.core.recording import safe
 from scriba.core.subtitles import subtitles as cut_subtitles
 from scriba.data import atomic, edits, files, markdown, session as sessions, srt, termfiles, txt
 from scriba.data.timing import clock
-from scriba.i18n import N_, _
+from scriba.i18n import N_, _, translation_for
 
-from . import meeting_folders, models
+from . import custom_models, interface_languages, meeting_folders, models
 from scriba.app.engines import vad
 from scriba.app.engines.ffmpeg import Track
 from .log import complain
@@ -117,8 +117,9 @@ ME = "me"
 class Request:
     source: Path
     out: Path | None = None             # None: next to the recording (see output_folder)
-    language: str = "it"                # "it", "en", ... or "auto"
-    model: str = "turbo"                # a key of models.WHISPER
+    language: str = speech_languages.DEFAULT
+    model: str = "turbo"                # a key of models.WHISPER, or custom.id
+    custom: custom_models.Custom | None = None  # the user's own whisper model, when `model` names it
     terms: tuple[str, ...] = ()         # names and acronyms whisper should write right, for this meeting
     # files of terms kept for every transcription (data/termfiles.py), read
     # at each run after `terms` (core/terms.py, joined)
@@ -335,21 +336,15 @@ def transcript_stem(source: str | os.PathLike) -> str:
     return f"{Path(source).stem}_{_('transcript')}"
 
 
-def suggest_meeting_title(teams_title: str, lines, terms) -> str:
-    if teams_title := " ".join(teams_title.split())[:72].rstrip():
-        return teams_title
-    reliable = [" ".join(line.text.split()) for line in lines if not line.doubts]
-    for term in sorted(terms, key=len, reverse=True):
-        term = " ".join(term.split())
-        if term and any(re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text, re.IGNORECASE)
-                        for text in reliable):
-            return term[:72].rstrip()
-    for text in reliable:
-        words = text.split()
-        if len(words) >= 7 and words[0].strip(".,!:").casefold() not in ("ciao", "buongiorno", "hello", "hi"):
-            candidate = " ".join(words[:9])
-            return candidate[:72].rstrip(" .,;:")
-    return ""
+def suggest_meeting_title(call_title: str, named_spans=(), peer: str = "", me: str = "") -> str:
+    """The title proposed for a recording, in this order: the call's own
+    (Teams', or the Meet tab's when it is more than the code: recorder.py
+    keeps it), "Call with ..." and the others read in the call (who spoke,
+    the two-person call's peer; the user, Scriba's name for the
+    microphone, left out), or none: the folder keeps its date. What was
+    said is never a title."""
+    title = " ".join(call_title.split()) or meeting_folders.call_title(naming.participants(named_spans, peer, me))
+    return title[:72].rstrip()
 
 
 def titled_stem(title: str, source: Path, when: datetime.datetime) -> str:
@@ -380,11 +375,16 @@ def _previous_to_revisions(folder: Path, source: Path, title_stem: str = "") -> 
     return []
 
 
-def needed_models(request: Request) -> list[models.Model]:
-    out = [models.WHISPER[request.model], models.SILERO_VAD]
+def needed_models(request: Request, where: str | os.PathLike | None = None,
+                  quick: bool = False) -> list[models.Model]:
+    """The catalogue's models the work cannot do without, in the models'
+    folder `where` (the window asks the same, Backend.missing_for, `quick`:
+    the voices' set looked at, not hashed). A custom model is checked apart
+    (usable_model), and Fast is needed only to stand in for it."""
+    out = ([] if request.custom is not None else [models.WHISPER[request.model]]) + [models.SILERO_VAD]
     if request.speakers:
         from . import voices
-        backend, _note = voices.select(request.diarization_backend)
+        backend, _note = voices.select(request.diarization_backend, where, quick=quick)
         spec = models.community_set()
         if backend == "community":
             if not os.environ.get("SCRIBA_DEV_COMMUNITY_DIR"):
@@ -400,6 +400,39 @@ def voice_speed_key(request):
         return speed_key("speakers", "cpu")
     recipe = spec.recipe["recipe_id"] if spec else "unavailable"
     return speed_key("speakers-community-" + recipe, "webgpu-vulkan")
+
+
+def model_label(request: Request) -> str:
+    """The whisper model's name, as the transcript's header gives it."""
+    if request.custom is not None:
+        return request.custom.name
+    return models.WHISPER[request.model].key.removeprefix("whisper-")
+
+
+CUSTOM_FALLBACK = N_("{reason} The text was made with the Fast model in its place.")
+
+
+def _fast_instead(request: Request, reason: Failure, models_dir) -> Request:
+    """The work with Fast in place of the custom model that failed; Failure
+    when Fast is not downloaded either."""
+    complain(f"custom whisper model {request.custom.path}: {reason.detail}", reason)
+    if not models.present(models.WHISPER_TURBO, models_dir):
+        raise Failure(_("{reason} The Fast model, to use in its place, is not downloaded.").format(reason=reason),
+                      reason.detail)
+    return replace(request, model="turbo", custom=None)
+
+
+def usable_model(request: Request, models_dir=None) -> tuple[Request, list[str]]:
+    """The request with a model that can be used: its custom model checked
+    for its language (custom_models.usable), Fast in its place when it
+    cannot be, with the sentence that says why."""
+    if request.custom is None:
+        return request, []
+    try:
+        custom_models.usable(request.custom, request.language)
+    except custom_models.Unusable as e:
+        return _fast_instead(request, e, models_dir), [_(CUSTOM_FALLBACK).format(reason=e)]
+    return request, []
 
 
 def speed_key(model: str, device: str) -> str:
@@ -498,13 +531,12 @@ TIMING_INFORMATION = N_("Lines with inconsistent times were repaired when reopen
 def recording_information(note: str) -> bool:
     """Recognise informational notes; unknown notes stay visible as warnings.
 
-    Meetings save translated sentences. Match complete templates in both supported
-    languages so reopening after a language change keeps the same severity.
+    Meetings save translated sentences. Match complete templates in every interface
+    language so reopening after a language change keeps the same severity.
     """
     from scriba.app.engines.echo import ECHO_UNMUTED, ECHO_WHOLE
-    from scriba.i18n import translation_for
 
-    for language in ("en", "it"):
+    for language in interface_languages.LANGUAGES:
         translate = translation_for(language).gettext
         for template in (ECHO_INFORMATION, ECHO_UNMUTED, ECHO_WHOLE, MUTE_INFORMATION, TIMING_INFORMATION,
                          "Several different voices are heard from the same Teams participant.",
@@ -537,19 +569,21 @@ def run(request: Request, progress: Progress | None = None, cancelled: threading
     engine fails; Cancelled when `cancelled` is set. Either way the
     temporary folder is gone, and no file of the user's was touched."""
     from scriba.app.engines import echo as canceller
-    from scriba.app.engines import ffmpeg, whisper
+    from scriba.app.engines import ffmpeg
 
     progress = progress or Progress()
     source = Path(request.source)
     if not source.is_file():
         raise Failure(_("{name} is not there.").format(name=source.name), str(source))
-    if request.model not in models.WHISPER:
+    if (request.model not in models.WHISPER if request.custom is None else request.custom.id != request.model):
         raise Failure(_("Unknown model {model}: turbo or large.").format(model=request.model), request.model)
-    lacking = models.missing(needed_models(request), models_dir)
+    lacking = models.missing(needed_models(request, models_dir), models_dir)
     if lacking:
         raise Failure(_("Models to download first: {names}.").format(names=", ".join(m.filename for m in lacking)),
                       str(models.folder() if models_dir is None else models_dir))
     chosen, notes = given_terms(request)
+    request, said = usable_model(request, models_dir)
+    notes += said
     check(cancelled)
     folder_state = meeting_folders.find(source.resolve().parent)
     if folder_state is not None:
@@ -615,34 +649,30 @@ def run(request: Request, progress: Progress | None = None, cancelled: threading
 
         progress.begin("transcribe")
         device = _pick_device(request, cancelled)
-        language, language_probability, used = request.language, None, "cpu"
-        model = models.WHISPER[request.model]
-        for n, part in enumerate(parts):
-            if not part.pieces:
-                continue
-            options = whisper.Options(models.path_of(model, models_dir), request.language, chosen.terms,
-                                      4 if device is not None else whisper.processor_threads(), device,
-                                      precise=model is models.WHISPER_LARGE)
-            advance = _within(progress, n, len(parts))
-            inputs = [path for path, _pieces in part.runs]
-            if len(inputs) == 1:
-                transcripts = [whisper.transcribe(inputs[0], options, work, advance, cancelled, progress.say)]
-            else:
-                transcripts = whisper.transcribe_chunks(inputs, options, work, advance, cancelled, progress.say)
-            for (_path, pieces), transcript in zip(part.runs, transcripts, strict=True):
-                if transcript.fallback:
-                    note = _("The graphics card did not work: the text was made on the processor (slower).")
-                    if note not in notes:
-                        notes.append(note)
-                    device = None       # the next track straight on the processor
-                used = transcript.device.label if transcript.device is not None else "cpu"
-                if language_probability is None:
-                    language = transcript.language or request.language
-                    language_probability = transcript.language_probability
-                part.lines.extend(_brought_back(part, transcript.segments, pieces))
+        whisper_seconds = None          # the speed's time, when it is not the whole step's
+        try:
+            language, language_probability, used = _transcribe(parts, request, chosen.terms, device, models_dir,
+                                                               work, progress, cancelled, notes)
+        except Failure as e:
+            if request.custom is None:
+                raise
+            # whisper-cli refused the custom model, on the card and on the
+            # processor: the work again, with Fast
+            check(cancelled)
+            request = _fast_instead(request, e, models_dir)
+            notes.append(_(CUSTOM_FALLBACK).format(reason=_("whisper-cli could not use the model chosen.")))
+            for part in parts:
+                part.lines.clear()
+            retried = time.perf_counter()
+            language, language_probability, used = _transcribe(parts, request, chosen.terms, device, models_dir,
+                                                               work, progress, cancelled, notes)
+            # Fast's speed is Fast's work alone: the attempt refused is not timed
+            whisper_seconds = time.perf_counter() - retried
         if not any(part.pieces for part in parts):
             notes.append(_("No speech was found in the recording."))
         timings["transcribe"] = progress.finish()
+        if whisper_seconds is None:
+            whisper_seconds = timings["transcribe"]
 
         if request.speakers:
             progress.begin("speakers")
@@ -663,7 +693,8 @@ def run(request: Request, progress: Progress | None = None, cancelled: threading
         progress.begin("write")
         named_spans = tuple(dict.fromkeys(s for track in media.tracks for s in track.named_spans))
         meeting_title = (folder_state[1].title if folder_state is not None and folder_state[1].target
-                         else suggest_meeting_title(media.meeting_title, lines, chosen.terms))
+                         else suggest_meeting_title(media.meeting_title, named_spans, media.teams_peer,
+                                                    request.my_name))
         written_at = datetime.datetime.now()
         title_stem = titled_stem(meeting_title, source, written_at) if meeting_title else ""
         if managed:
@@ -727,8 +758,8 @@ def run(request: Request, progress: Progress | None = None, cancelled: threading
         result.notes.extend(proposal_notes)
         result.session = _save_session(result, request)
         measured = {}
-        if any(part.pieces for part in parts) and estimate.speed(duration, timings["transcribe"]):
-            measured[speed_key(request.model, used)] = estimate.speed(duration, timings["transcribe"])
+        if any(part.pieces for part in parts) and estimate.speed(duration, whisper_seconds):
+            measured[speed_key(request.model, used)] = estimate.speed(duration, whisper_seconds)
         if request.speakers and estimate.speed(duration, timings["speakers"]):
             measured[(speed_key("speakers-community-" + result.diarization.get("recipe", "unknown"),
                                 result.diarization.get("accelerator", "cpu"))
@@ -737,6 +768,42 @@ def run(request: Request, progress: Progress | None = None, cancelled: threading
         return result
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _transcribe(parts, request: Request, terms, device, models_dir, work: Path, progress: Progress,
+                cancelled, notes: list[str]) -> tuple[str, float | None, str]:
+    """whisper on the speech of every track, the lines added to each part;
+    the language heard, its probability and where the text was made."""
+    from scriba.app.engines import whisper
+    language, language_probability, used = request.language, None, "cpu"
+    if request.custom is not None:
+        model_file, precise = Path(request.custom.path), False
+    else:
+        model = models.WHISPER[request.model]
+        model_file, precise = models.path_of(model, models_dir), model is models.WHISPER_LARGE
+    for n, part in enumerate(parts):
+        if not part.pieces:
+            continue
+        options = whisper.Options(model_file, request.language, terms,
+                                  4 if device is not None else whisper.processor_threads(), device, precise=precise)
+        advance = _within(progress, n, len(parts))
+        inputs = [path for path, _pieces in part.runs]
+        if len(inputs) == 1:
+            transcripts = [whisper.transcribe(inputs[0], options, work, advance, cancelled, progress.say)]
+        else:
+            transcripts = whisper.transcribe_chunks(inputs, options, work, advance, cancelled, progress.say)
+        for (_path, pieces), transcript in zip(part.runs, transcripts, strict=True):
+            if transcript.fallback:
+                note = _("The graphics card did not work: the text was made on the processor (slower).")
+                if note not in notes:
+                    notes.append(note)
+                device = None       # the next track straight on the processor
+            used = transcript.device.label if transcript.device is not None else "cpu"
+            if language_probability is None:
+                language = transcript.language or request.language
+                language_probability = transcript.language_probability
+            part.lines.extend(_brought_back(part, transcript.segments, pieces))
+    return language, language_probability, used
 
 
 class _Part:
@@ -986,11 +1053,11 @@ def _voices(parts: list[_Part], request: Request, models_dir, progress: Progress
 def listening_copy(source: str | os.PathLike, media=None, cancelled=None, *, preferred: Path | None = None) -> Path:
     """Find a listening mix. For call mute, require a copy made with silencing."""
     from scriba.app.engines import ffmpeg
-    from scriba.i18n import translation_for
 
     source = Path(source)
-    mix = source.with_name(f"{source.stem}_{_('together')}.m4a")
+    copies = listening_copies(source.parent, source.stem)
     if media is None or not media.has_call_mute:
+        mix = copies.current()
         return preferred or (mix if mix.is_file() else source)
 
     def silenced(path):
@@ -1003,17 +1070,7 @@ def listening_copy(source: str | os.PathLike, media=None, cancelled=None, *, pre
 
     if silenced(preferred):
         return preferred
-    names = {translation_for(language).gettext("together") for language in ("en", "it")}
-    suffixes = "|".join(re.escape(name) for name in sorted(names))
-    pattern = re.compile(rf"{re.escape(source.stem)}_(?:{suffixes})(?:_R(\d+))?\.m4a")
-    candidates = []
-    try:
-        for path in source.parent.iterdir():
-            if match := pattern.fullmatch(path.name):
-                candidates.append((int(match[1] or 0), source.with_name(path.name)))
-    except OSError:
-        return source
-    return next((path for _, path in sorted(candidates, reverse=True) if silenced(path)), source)
+    return next((path for path in copies.ordered() if silenced(path)), source)
 
 
 def _write(request: Request, source: Path, folder: Path, duration: float, language: str,
@@ -1025,10 +1082,9 @@ def _write(request: Request, source: Path, folder: Path, duration: float, langua
     takes it too, at the end); the outputs, the name and the header."""
     base = f"{title_stem}_{_('transcript')}" if title_stem else transcript_stem(source)
     stem = files.free_stem(folder, base, (".md", ".txt", ".srt", ".json"))
-    model = models.WHISPER[request.model]
     header = markdown.Header(source=full_path(source), duration=duration, language=language,
                              language_probability=language_probability,
-                             model=model.key.removeprefix("whisper-"), device=device,
+                             model=model_label(request), device=device,
                              when=written_at,
                              terms=tuple(request.terms) if terms is None else terms,
                              speakers_engine="diarize" if request.speakers else "",
@@ -1158,7 +1214,7 @@ def open_session(path: str | os.PathLike, *, read_only: bool = False) -> tuple[R
                             meeting.outputs[index] = replace(output, path=full_path(revision))
     options = meeting.options
     source = Path(meeting.source)
-    request = Request(source, language=options.get("language", "it"), model=options.get("model", "turbo"),
+    request = Request(source, language=options.get("language", speech_languages.DEFAULT), model=options.get("model", "turbo"),
                       speakers=options.get("speakers", True), my_name=options.get("my_name", "Io"),
                       diarization_backend=options.get("diarization_backend", "auto"))
     try:
@@ -1215,6 +1271,8 @@ def open_session(path: str | os.PathLike, *, read_only: bool = False) -> tuple[R
     result = Result(list(meeting.outputs), path, lines, len(seg.speakers_of(lines)), meeting.duration,
                     options.get("device", "cpu"), dict(meeting.timings), notes + notices, source, path.parent,
                     stem, header, me, Path(listen) if listen else None, dict(meeting.names))
+    if source is not None and result.listen is not None:
+        result.listen = listening_copies(result.listen.parent, source.stem).chosen(result.listen)
     if snapshot is not None:
         _restore_balance(result, snapshot)
     result.named_spans = meeting.named_spans
@@ -1360,6 +1418,53 @@ def saved_listening_balance(path: Path) -> float | None:
     return None
 
 
+@dataclass(frozen=True)
+class ListeningCopies:
+    names: tuple[Path, ...]     # the names the mix may have, one for each interface language's "together"
+    default: Path               # the one to write when none of them is there
+    present: tuple[Path, ...]   # those there, never a link, by revision: the mix first, then _R01, _R02...
+
+    def ordered(self) -> list[Path]:
+        """The mixes there in the one order of preference, whatever the
+        interface language they were made in: the one with a balance the
+        user saved first, then this language's, then the latest revision.
+        It looks at the disk."""
+        stem = self.default.stem
+
+        def preference(path: Path):
+            revision = re.search(r"_R(\d+)\.m4a$", path.name)
+            own = path.name == self.default.name or path.name.startswith(stem + "_R")
+            return saved_listening_balance(path) is None, not own, -int(revision[1]) if revision else 0
+        return sorted((path for path in self.present if path.is_file()), key=preference)
+
+    def current(self) -> Path:
+        """The mix to listen to and to write over: the first of ordered()
+        among the mix's names, else the name to write. The one choice of the
+        listening, the reopened meeting, the cuts and the balance."""
+        names = set(self.names)
+        return next((path for path in self.ordered() if path in names), self.default)
+
+    def chosen(self, path: Path | None) -> Path | None:
+        """`path` as the meeting keeps it, or current() when it is one of
+        the mix's names: a meeting saved in another language hears the same
+        mix as the cuts and the balance write."""
+        if path is not None and Path(path).resolve() in {name.resolve() for name in self.names}:
+            return self.current()
+        return path
+
+
+def listening_copies(folder: Path, stem: str) -> ListeningCopies:
+    """The listening mixes of the recording `stem` in `folder`, whatever
+    the interface language they were written in (the cuts and the balance
+    both look them up here)."""
+    suffixes = sorted(interface_languages.translations("together"))
+    pattern = re.compile(rf"{re.escape(stem)}_(?:{'|'.join(map(re.escape, suffixes))})(?:_R(\d+))?\.m4a")
+    found = sorted((int(match[1] or 0), path.name, path) for path in folder.glob("*.m4a")
+                   if (match := pattern.fullmatch(path.name)) and not path.is_symlink())
+    return ListeningCopies(tuple(folder / f"{stem}_{suffix}.m4a" for suffix in suffixes),
+                           folder / f"{stem}_{_('together')}.m4a", tuple(path for _n, _name, path in found))
+
+
 def listening_balance(result: Result) -> float:
     """The balance of the current listening file, or the automatic centre."""
     if result.listen is not None and (saved := saved_listening_balance(result.listen)) is not None:
@@ -1375,24 +1480,16 @@ def listening_balance(result: Result) -> float:
 def save_balance(result: Result, balance: float) -> Named:
     """Replace the listening mix and remember the balance without a new revision."""
     from . import recording
-    from scriba.i18n import translation_for
 
     if result.source is None or result.folder is None:
         raise Failure(_("The original recording is missing: a new listening copy cannot be made."), "no source")
     folder = result.folder.resolve()
     source_stem = result.source.stem
-    suffixes = {translation_for(language).gettext("together") for language in ("en", "it")}
-    together = [folder / f"{source_stem}_{suffix}.m4a" for suffix in sorted(suffixes)]
-    default = folder / f"{source_stem}_{_('together')}.m4a"
-    if result.listen is not None and result.listen.resolve() in together:
-        path = result.listen.resolve()
-    else:
-        path = next((item for item in together if item.is_file()), default)
+    copies = listening_copies(folder, source_stem)
+    path = copies.current()
     output = sessions.Output("audio-balanced", full_path(path), {"balance": balance})
     legacy = _legacy_files(result, {"audio-balanced": ".m4a"})
-    revisions = "|".join(re.escape(suffix) for suffix in sorted(suffixes))
-    generated = re.compile(rf"{re.escape(source_stem)}_(?:{revisions})(?:_R\d+)?\.m4a")
-    legacy.update(file for file in folder.glob("*.m4a") if generated.fullmatch(file.name) and not file.is_symlink())
+    legacy.update(copies.present)
     with edits.prepare(folder) as stage:
         meeting = sessions.load(result.session)
         audio = recording.rebalance(result.source, stage, source_stem, balance)

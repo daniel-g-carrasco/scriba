@@ -16,6 +16,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
+from scriba.app import custom_models  # noqa: E402
 from scriba.app.paths import nearest_folder  # noqa: E402
 from scriba.core.activity import Activities  # noqa: E402
 from scriba.i18n import _  # noqa: E402
@@ -197,6 +198,17 @@ def file_dialog_done(window, finish_method: str, chosen: Callable[[str], None]) 
             else:
                 window.toast(_("Choose a file or folder on this computer."))
     return done
+
+
+def show_qualities(row: Adw.ComboRow, cfg) -> list[str]:
+    """The whisper models to choose from in `row` (custom_models.choices:
+    Fast, Precise and the user's own), the one chosen selected; the settings'
+    values behind the row's items."""
+    choices = custom_models.choices(cfg.custom_models)
+    row.set_model(Gtk.StringList.new([name for _key, name in choices]))
+    keys = [key for key, _name in choices]
+    row.set_selected(keys.index(cfg.quality) if cfg.quality in keys else 0)
+    return keys
 
 
 def header_bar() -> Adw.HeaderBar:

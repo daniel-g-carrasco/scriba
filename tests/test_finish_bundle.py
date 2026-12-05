@@ -15,6 +15,31 @@ finish = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(finish)
 
 
+class LanguagesTest(unittest.TestCase):
+    def test_every_interface_language_offered_keeps_its_catalogues_and_the_others_go(self):
+        from scriba.app.interface_languages import LANGUAGES
+        with tempfile.TemporaryDirectory() as temp:
+            internal = Path(temp)
+            locale = internal / "share" / "locale"
+            for code in (*LANGUAGES, "pt_BR", "en_GB", "ja", "zh_CN"):
+                for domain in ("scriba", "gtk40"):
+                    mo = locale / code / "LC_MESSAGES" / f"{domain}.mo"
+                    mo.parent.mkdir(parents=True, exist_ok=True)
+                    mo.write_bytes(b"made up")
+            finish.languages(internal)
+            left = {folder.name for folder in locale.iterdir()}
+            self.assertEqual(left, {*LANGUAGES, "pt_BR", "en_GB"})
+            for code in LANGUAGES:
+                self.assertTrue((locale / code / "LC_MESSAGES" / "scriba.mo").is_file(), code)
+                self.assertTrue((locale / code / "LC_MESSAGES" / "gtk40.mo").is_file(), code)
+
+    def test_the_bundle_must_hold_the_app_s_catalogue_of_every_language_but_english(self):
+        from scriba.app.interface_languages import LANGUAGES
+        required = {path for path in finish.REQUIRED if path.endswith("/scriba.mo")}
+        self.assertEqual(required, {f"_internal/share/locale/{code}/LC_MESSAGES/scriba.mo"
+                                    for code in LANGUAGES if code != "en"})
+
+
 class InventoryTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

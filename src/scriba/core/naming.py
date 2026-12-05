@@ -41,6 +41,29 @@ def duration(intervals):
     return sum(end - start for start, end in intervals)
 
 
+def display_name(name: str) -> str:
+    """A participant as people say it: "Vela Example - Fictional Studio"
+    -> "Vela Example" (Teams and Meet add the organisation after a dash)."""
+    name = " ".join(name.split())
+    return name.partition(" - ")[0].strip() or name
+
+
+def participants(named, peer: str = "", me: str = "") -> list[str]:
+    """The others in the call as the recording read them: the names seen
+    speaking (`named`, as named_intervals takes them), who spoke longest
+    first, then the two-person call's peer; each once, as display_name
+    gives it, the user (`me`, Scriba's name for the microphone) left out."""
+    times = named_intervals(named)
+    ordered = sorted(times, key=lambda name: -duration(times[name]))
+    out, seen = [], {" ".join(me.split()).casefold()} - {""}
+    for name in [*ordered, peer]:
+        shown = display_name(name)
+        if shown and shown.casefold() not in seen and " ".join(name.split()).casefold() not in seen:
+            seen.add(shown.casefold())
+            out.append(shown)
+    return out
+
+
 def _intersect(left, right):
     i = j = 0
     while i < len(left) and j < len(right):

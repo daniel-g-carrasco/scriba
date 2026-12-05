@@ -116,6 +116,53 @@ class ChoiceTest(unittest.TestCase):
         self.assertTrue(dev.may_open(WEBCAM))
 
 
+class BluetoothHeadsetTest(unittest.TestCase):
+    """04/12/2026: Bluetooth earphones through Intel Smart Sound's offload; the webcam's microphone is the default,
+    the headset's the default for calls. Opening the headset's microphone turns its earphones into a crackling
+    telephone, call or no call."""
+
+    BT = "0e55b98d-0000-4000-8000-000000000001"
+    EARPHONES = Device("out-bt", "Cuffie (Cuffie Prova)", OUTPUT, communications=True, container=BT, bluetooth=True,
+                       peak=-20.0)
+    WEBCAM = Device("in-webcam", "Microfono (Webcam Prova)", INPUT, default=True, container="webcam")
+    ARRAY = Device("in-array", "Gruppo microfoni (Tecnologia Intel® Smart Sound)", INPUT, container=NONE)
+    HEADSET_MIC = Device("in-bt", "Cuffia auricolare (Cuffie Prova)", INPUT, communications=True, container=BT,
+                         bluetooth=True)
+
+    def listing(self, *programs):
+        return [SPEAKERS, self.EARPHONES, self.ARRAY, self.WEBCAM, replace(self.HEADSET_MIC, programs=programs)]
+
+    def test_the_offloaded_headset_is_told_by_its_container_not_by_its_enumerator(self):
+        self.assertTrue(dev.is_bluetooth("BTHENUM", ""))
+        self.assertTrue(dev.is_bluetooth("BthHFEnum", ""))
+        self.assertTrue(dev.is_bluetooth("INTELAUDIO", self.BT.upper(), {self.BT}))
+        self.assertFalse(dev.is_bluetooth("INTELAUDIO", "webcam", {self.BT}))
+        self.assertFalse(dev.is_bluetooth("USB", "", {self.BT, ""}))
+        self.assertFalse(dev.is_bluetooth("INTELAUDIO", NONE, {self.BT, NONE}))
+
+    def test_a_headset_microphone_nobody_has_open_gives_way_to_another_microphone(self):
+        choice = dev.choose_input(self.listing(), self.EARPHONES)
+        self.assertEqual(choice.device, self.WEBCAM)
+        self.assertNotIn(dev.R_HANDS_FREE, choice.reasons)
+        # the voice heard there would not bring it back: its meter is never opened (may_open)
+        self.assertEqual(dev.plan(self.listing(), peaks={"out-bt": -20.0}).input, self.WEBCAM)
+
+    def test_the_headset_microphone_a_call_already_has_open_is_followed(self):
+        for program in ("ms-teams.exe", "chrome.exe"):
+            choice = dev.choose_input(self.listing(program), self.EARPHONES)
+            self.assertEqual(choice.device.id, "in-bt", program)
+            self.assertNotIn(dev.R_HANDS_FREE, choice.reasons)
+
+    def test_the_only_microphone_is_used_and_the_reasons_say_what_it_costs(self):
+        alone = [self.EARPHONES, self.HEADSET_MIC]
+        choice = dev.choose_input(alone, self.EARPHONES)
+        self.assertEqual(choice.device, self.HEADSET_MIC)
+        self.assertEqual(choice.reasons[-1], dev.R_HANDS_FREE)
+        self.assertIn(dev.R_SAME_DEVICE, choice.reasons)
+        self.assertEqual(dev.choose_input([replace(self.HEADSET_MIC, communications=False)]).reasons,
+                         (dev.R_ONLY, dev.R_HANDS_FREE))
+
+
 class FollowTheCallTest(unittest.TestCase):
     """The listings the recorder sees while recording, changing as a call begins after Record was pressed."""
 

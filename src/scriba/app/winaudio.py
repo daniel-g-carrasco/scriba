@@ -5,7 +5,8 @@ and the choice of the call's devices needs (core/devices.py).
 For every active endpoint: its id (IMMDevice::GetId, the same string
 wasapi2src takes as `device`), its name, the physical device it belongs to
 (PKEY_Device_ContainerId: a headset's microphone and earphones share it),
-whether it is Bluetooth (PKEY_Device_EnumeratorName "BTH..."), whether it
+whether it is Bluetooth (PKEY_Device_EnumeratorName "BTH...", or the
+container of a Bluetooth device node: bluetooth_containers), whether it
 is the default for the console role and for the communications role (two
 different defaults: a headset is usually the second), the programs that
 have it open now (IAudioSessionManager2: Teams' session on the headset),
@@ -28,7 +29,7 @@ import os
 import uuid
 from ctypes import wintypes
 
-from scriba.core.devices import INPUT, OUTPUT, Device
+from scriba.core.devices import INPUT, OUTPUT, Device, is_bluetooth
 
 COINIT_MULTITHREADED = 0
 CLSCTX_ALL = 23
@@ -73,7 +74,11 @@ IID_IAUDIO_SESSION_MANAGER2 = GUID.of("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")
 IID_IAUDIO_SESSION_CONTROL2 = GUID.of("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d")
 PKEY_FRIENDLY_NAME = PROPERTYKEY(GUID.of("a45c254e-df1c-4efd-8020-67d146a850e0"), 14)
 PKEY_ENUMERATOR_NAME = PROPERTYKEY(GUID.of("a45c254e-df1c-4efd-8020-67d146a850e0"), 24)
-PKEY_CONTAINER_ID = PROPERTYKEY(GUID.of("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"), 2)
+PKEY_CONTAINER_ID = PROPERTYKEY(GUID.of("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"), 2)   # DEVPKEY_Device_ContainerId too
+# the enumerators of Bluetooth's device nodes (classic, its hands-free and Low Energy)
+BLUETOOTH_ENUMERATORS = ("BTHENUM", "BTHHFENUM", "BTHLE", "BTHLEDEVICE")
+CM_GETIDLIST_FILTER_ENUMERATOR, CM_GETIDLIST_FILTER_PRESENT = 0x1, 0x100
+CR_SUCCESS, DEVPROP_TYPE_GUID = 0, 0x0D
 
 _ole32 = ctypes.WinDLL("ole32")
 _ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, wintypes.DWORD]
@@ -95,6 +100,18 @@ _kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD
 _kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
 _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 _kernel32.CloseHandle.restype = wintypes.BOOL
+
+_cfgmgr32 = ctypes.WinDLL("cfgmgr32")
+_cfgmgr32.CM_Get_Device_ID_List_SizeW.argtypes = [ctypes.POINTER(wintypes.ULONG), wintypes.LPCWSTR, wintypes.ULONG]
+_cfgmgr32.CM_Get_Device_ID_List_SizeW.restype = wintypes.ULONG
+_cfgmgr32.CM_Get_Device_ID_ListW.argtypes = [wintypes.LPCWSTR, ctypes.c_void_p, wintypes.ULONG, wintypes.ULONG]
+_cfgmgr32.CM_Get_Device_ID_ListW.restype = wintypes.ULONG
+_cfgmgr32.CM_Locate_DevNodeW.argtypes = [ctypes.POINTER(wintypes.DWORD), wintypes.LPCWSTR, wintypes.ULONG]
+_cfgmgr32.CM_Locate_DevNodeW.restype = wintypes.ULONG
+_cfgmgr32.CM_Get_DevNode_PropertyW.argtypes = [wintypes.DWORD, ctypes.POINTER(PROPERTYKEY),
+                                               ctypes.POINTER(wintypes.ULONG), ctypes.c_void_p,
+                                               ctypes.POINTER(wintypes.ULONG), wintypes.ULONG]
+_cfgmgr32.CM_Get_DevNode_PropertyW.restype = wintypes.ULONG
 
 _PROTOTYPES: dict = {}
 
@@ -247,6 +264,44 @@ def _programs(device: ctypes.c_void_p, own: int) -> tuple[str, ...]:
     return tuple(found)
 
 
+def _container_of(instance_id: str) -> str:
+    """DEVPKEY_Device_ContainerId of a present device node; "" when it has
+    none or is gone."""
+    node = wintypes.DWORD()
+    if _cfgmgr32.CM_Locate_DevNodeW(ctypes.byref(node), instance_id, 0) != CR_SUCCESS:
+        return ""
+    kind, guid = wintypes.ULONG(), GUID()
+    size = wintypes.ULONG(ctypes.sizeof(guid))
+    if _cfgmgr32.CM_Get_DevNode_PropertyW(node, ctypes.byref(PKEY_CONTAINER_ID), ctypes.byref(kind),
+                                          ctypes.byref(guid), ctypes.byref(size), 0) != CR_SUCCESS \
+            or kind.value != DEVPROP_TYPE_GUID:
+        return ""
+    return str(guid)
+
+
+def bluetooth_containers() -> frozenset[str]:
+    """The physical devices (containers, as PKEY_CONTAINER_ID gives them)
+    that have a present Bluetooth device node: what tells an endpoint of
+    Intel Smart Sound's Bluetooth offload, whose own enumerator is
+    "INTELAUDIO", from the computer's speakers (core/devices.py,
+    is_bluetooth). Configuration Manager's lists, a few milliseconds; an
+    enumerator that is not there gives nothing."""
+    found: set[str] = set()
+    flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT
+    for enumerator in BLUETOOTH_ENUMERATORS:
+        size = wintypes.ULONG()
+        if _cfgmgr32.CM_Get_Device_ID_List_SizeW(ctypes.byref(size), enumerator, flags) != CR_SUCCESS \
+                or size.value <= 1:
+            continue
+        buffer = ctypes.create_unicode_buffer(size.value)
+        if _cfgmgr32.CM_Get_Device_ID_ListW(enumerator, buffer, size.value, flags) != CR_SUCCESS:
+            continue
+        for instance_id in ctypes.wstring_at(buffer, size.value).split("\0"):
+            if instance_id and (container := _container_of(instance_id)):
+                found.add(container)
+    return frozenset(found)
+
+
 def _defaults(enumerator: ctypes.c_void_p, flow: int) -> tuple[str, str]:
     """The ids of the console's and the communications' default endpoints."""
     out = []
@@ -270,6 +325,7 @@ def endpoints(sessions: bool = True) -> list[Device]:
     answer."""
     own = os.getpid()
     found: list[Device] = []
+    bluetooth = bluetooth_containers()
     with Apartment():
         enumerator = ctypes.c_void_p()
         _check(_ole32.CoCreateInstance(ctypes.byref(CLSID_MMDEVICE_ENUMERATOR), None, CLSCTX_ALL,
@@ -290,7 +346,8 @@ def endpoints(sessions: bool = True) -> list[Device]:
                                 i, ctypes.byref(device)) < 0:
                             continue
                         try:
-                            found.append(_describe(device, kind, console, communications, own, sessions))
+                            found.append(_describe(device, kind, console, communications, own, sessions,
+                                                     bluetooth))
                         finally:
                             _release(device)
                 finally:
@@ -301,7 +358,7 @@ def endpoints(sessions: bool = True) -> list[Device]:
 
 
 def _describe(device: ctypes.c_void_p, kind: str, console: str, communications: str, own: int,
-              sessions: bool) -> Device:
+              sessions: bool, bluetooth: frozenset[str]) -> Device:
     ident = _id(device)
     store = ctypes.c_void_p()
     name = container = enumerator = ""
@@ -314,5 +371,5 @@ def _describe(device: ctypes.c_void_p, kind: str, console: str, communications: 
             _release(store)
     return Device(id=ident, name=name or ident, kind=kind, default=ident == console,
                   communications=ident == communications, container=container,
-                  bluetooth=enumerator.upper().startswith("BTH"),
+                  bluetooth=is_bluetooth(enumerator, container, bluetooth),
                   programs=_programs(device, own) if sessions else (), peak=_peak(device))

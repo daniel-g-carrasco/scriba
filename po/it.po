@@ -1469,6 +1469,10 @@ msgid "the only one"
 msgstr "l'unico"
 
 #: src/scriba/gui/record.py
+msgid "headset sound at call quality while recording"
+msgstr "audio delle cuffie a qualità telefonica durante la registrazione"
+
+#: src/scriba/gui/record.py
 msgid "Low microphone level ({level:.0f} dB)."
 msgstr "Livello del microfono basso ({level:.0f} dB)."
 
@@ -2275,12 +2279,12 @@ msgid "Read at every transcription, after the terms typed for the meeting. Plain
 msgstr "Letti a ogni trascrizione, dopo i termini scritti per la riunione. Testo semplice, un termine o una frase per riga; le righe che iniziano con # sono escluse."
 
 #: src/scriba/gui/preferences.py src/scriba/gui/record.py
-msgid "Names from Teams"
-msgstr "Nomi da Teams"
+msgid "Names from Teams and Meet"
+msgstr "Nomi da Teams e Meet"
 
 #: src/scriba/gui/preferences.py
-msgid "Propose voice names from Teams speaker borders during recording. Unavailable when Teams is minimized or its picture cannot be read."
-msgstr "Propone i nomi delle voci dal bordo di chi parla in Teams durante la registrazione. Non disponibile se Teams è ridotto a icona o la sua immagine non è leggibile."
+msgid "Propose voice names from the speaker borders of Teams and Google Meet during recording. Unavailable when the call's window is minimized or its picture cannot be read."
+msgstr "Propone i nomi delle voci dal bordo di chi parla in Teams e Google Meet durante la registrazione. Non disponibile se la finestra della call è ridotta a icona o la sua immagine non è leggibile."
 
 #: src/scriba/gui/record.py
 #, python-brace-format
@@ -2292,16 +2296,16 @@ msgid "no one recognised for {minutes} min"
 msgstr "nessuno riconosciuto da {minutes} min"
 
 #: src/scriba/gui/record.py
-msgid "Teams minimized: names are not read"
-msgstr "Teams ridotto a icona: nomi non letti"
+msgid "Call window minimized: names are not read"
+msgstr "Finestra della call ridotta a icona: nomi non letti"
 
 #: src/scriba/gui/record.py
-msgid "No Teams meeting"
-msgstr "Nessuna riunione Teams"
+msgid "No Teams or Meet call"
+msgstr "Nessuna call Teams o Meet"
 
 #: src/scriba/gui/record.py
-msgid "Teams picture unavailable: names are not read"
-msgstr "Immagine di Teams non disponibile: nomi non letti"
+msgid "Call picture unavailable: names are not read"
+msgstr "Immagine della call non disponibile: nomi non letti"
 
 #: src/scriba/gui/result.py
 #, python-brace-format
@@ -2315,10 +2319,20 @@ msgstr "da Teams, impronta vocale"
 msgid "from Teams, two-person call"
 msgstr "da Teams, call a due"
 
-#: src/scriba/app/recorder.py:701
+#: src/scriba/app/meeting_folders.py
 #, python-brace-format
 msgid "Call with {name}"
 msgstr "Call con {name}"
+
+#: src/scriba/app/meeting_folders.py
+#, python-brace-format
+msgid "{names} and {count} others"
+msgstr "{names} e altri {count}"
+
+#: src/scriba/app/meeting_folders.py
+#, python-brace-format
+msgid "{names} and {last}"
+msgstr "{names} e {last}"
 
 #: src/scriba/gui/record.py
 msgid "microphone muted"
@@ -2659,3 +2673,338 @@ msgstr "Gli estremi del taglio non sono disponibili."
 
 msgid "The complete recording is missing."
 msgstr "Manca la registrazione intera."
+
+msgid "Arabic"
+msgstr "Arabo"
+
+msgid "Azerbaijani"
+msgstr "Azero"
+
+msgid "Bosnian"
+msgstr "Bosniaco"
+
+msgid "Bulgarian"
+msgstr "Bulgaro"
+
+msgid "Cantonese"
+msgstr "Cantonese"
+
+msgid "Catalan"
+msgstr "Catalano"
+
+msgid "Chinese (Mandarin)"
+msgstr "Cinese (mandarino)"
+
+msgid "Croatian"
+msgstr "Croato"
+
+msgid "Czech"
+msgstr "Ceco"
+
+msgid "Danish"
+msgstr "Danese"
+
+msgid "Dutch"
+msgstr "Neerlandese"
+
+msgid "Estonian"
+msgstr "Estone"
+
+msgid "Finnish"
+msgstr "Finlandese"
+
+msgid "French"
+msgstr "Francese"
+
+msgid "Galician"
+msgstr "Galiziano"
+
+msgid "German"
+msgstr "Tedesco"
+
+msgid "Greek"
+msgstr "Greco"
+
+msgid "Hindi"
+msgstr "Hindi"
+
+msgid "Hungarian"
+msgstr "Ungherese"
+
+msgid "Indonesian"
+msgstr "Indonesiano"
+
+msgid "Japanese"
+msgstr "Giapponese"
+
+msgid "Korean"
+msgstr "Coreano"
+
+msgid "Latvian"
+msgstr "Lettone"
+
+msgid "Macedonian"
+msgstr "Macedone"
+
+msgid "Malay"
+msgstr "Malese"
+
+msgid "Norwegian"
+msgstr "Norvegese"
+
+msgid "Polish"
+msgstr "Polacco"
+
+msgid "Portuguese"
+msgstr "Portoghese"
+
+msgid "Romanian"
+msgstr "Romeno"
+
+msgid "Russian"
+msgstr "Russo"
+
+msgid "Serbian"
+msgstr "Serbo"
+
+msgid "Slovak"
+msgstr "Slovacco"
+
+msgid "Slovenian"
+msgstr "Sloveno"
+
+msgid "Spanish"
+msgstr "Spagnolo"
+
+msgid "Swedish"
+msgstr "Svedese"
+
+msgid "Tagalog"
+msgstr "Tagalog"
+
+msgid "Tamil"
+msgstr "Tamil"
+
+msgid "Thai"
+msgstr "Thailandese"
+
+msgid "Turkish"
+msgstr "Turco"
+
+msgid "Ukrainian"
+msgstr "Ucraino"
+
+msgid "Vietnamese"
+msgstr "Vietnamita"
+
+#: src/scriba/gui/models_page.py
+msgid "A whisper model of your own, for example one trained for Italian or for your field, in whisper.cpp's ggml format (.bin). It is checked before every transcription: if it cannot be used, Fast takes its place and the result says why."
+msgstr "Un modello whisper tuo, per esempio addestrato per l'italiano o per il tuo settore, nel formato ggml di whisper.cpp (.bin). Viene controllato prima di ogni trascrizione: se non si può usare, al suo posto lavora Veloce e il risultato dice perché."
+
+#: src/scriba/app/custom_models.py
+msgid "Give a file on Hugging Face as owner/repository/file.bin, or the file's address."
+msgstr "Indica un file su Hugging Face come proprietario/repository/file.bin, oppure l'indirizzo del file."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "Hugging Face's description of {repository} cannot be read."
+msgstr "La descrizione di {repository} su Hugging Face non si riesce a leggere."
+
+#: src/scriba/gui/models_page.py
+msgid "A file on this computer"
+msgstr "Un file su questo computer"
+
+#: src/scriba/gui/models_page.py
+msgid "Add a File…"
+msgstr "Aggiungi un file…"
+
+#: src/scriba/gui/models_page.py
+msgid "Add a Whisper Model"
+msgstr "Aggiungi un modello whisper"
+
+#: src/scriba/gui/models_page.py
+msgid "Add from Hugging Face"
+msgstr "Aggiungi da Hugging Face"
+
+#: src/scriba/gui/models_page.py
+msgid "Add from Hugging Face…"
+msgstr "Aggiungi da Hugging Face…"
+
+#: src/scriba/gui/models_page.py
+msgid "Add"
+msgstr "Aggiungi"
+
+#: src/scriba/app/custom_models.py
+msgid "English only"
+msgstr "solo inglese"
+
+#: src/scriba/gui/models_page.py
+msgid "File on Hugging Face"
+msgstr "File su Hugging Face"
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "Hugging Face answered {code}: try again later."
+msgstr "Hugging Face ha risposto {code}: riprova più tardi."
+
+#: src/scriba/app/custom_models.py
+msgid "Hugging Face could not be reached: check the connection and try again."
+msgstr "Hugging Face non risponde: controlla la connessione e riprova."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "Hugging Face has no public file there (it answered {code})."
+msgstr "Su Hugging Face lì non c'è un file pubblico (ha risposto {code})."
+
+#: src/scriba/gui/models_page.py
+msgid "Name Shown"
+msgstr "Nome mostrato"
+
+#: src/scriba/gui/models_page.py
+#, python-brace-format
+msgid "Remove “{name}”?"
+msgstr "Togliere “{name}”?"
+
+#: src/scriba/gui/models_page.py
+msgid "Remove"
+msgstr "Togli"
+
+#: src/scriba/gui/models_page.py
+msgid "Remove…"
+msgstr "Togli…"
+
+#: src/scriba/gui/models_page.py
+#, python-brace-format
+msgid "The file could not be deleted: {error}"
+msgstr "Il file non si è potuto cancellare: {error}"
+
+#: src/scriba/gui/models_page.py
+#, python-brace-format
+msgid "The file downloaded is deleted too ({size})."
+msgstr "Viene cancellato anche il file scaricato ({size})."
+
+#: src/scriba/gui/models_page.py
+msgid "The file is not there any more."
+msgstr "Il file non c'è più."
+
+#: src/scriba/gui/models_page.py
+msgid "The file of a whisper model in ggml format, as owner/repository/file.bin or as its address. It is checked before it is downloaded."
+msgstr "Il file di un modello whisper in formato ggml, come proprietario/repository/file.bin o con il suo indirizzo. Viene controllato prima di scaricarlo."
+
+#: src/scriba/gui/models_page.py
+msgid "The file stays where it is: Scriba only stops offering it."
+msgstr "Il file resta dov'è: Scriba smette solo di proporlo."
+
+#: src/scriba/gui/models_page.py
+#, python-brace-format
+msgid "The model could not be checked: {error}"
+msgstr "Il modello non si è potuto controllare: {error}"
+
+#: src/scriba/gui/models_page.py
+msgid "Whisper models (ggml)"
+msgstr "Modelli whisper (ggml)"
+
+#: src/scriba/gui/models_page.py
+msgid "Your Whisper Models"
+msgstr "I tuoi modelli whisper"
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "about {size} GB of memory"
+msgstr "circa {size} GB di memoria"
+
+#: src/scriba/gui/models_page.py
+msgid "licence not declared"
+msgstr "licenza non dichiarata"
+
+#: src/scriba/app/custom_models.py
+msgid "multilingual"
+msgstr "multilingue"
+
+#: src/scriba/cli.py
+msgid "turbo is fast, large is more precise and slower; or a whisper model of your own, a ggml file"
+msgstr "turbo è veloce, large è più preciso e più lento; oppure un modello whisper tuo, un file ggml"
+
+#: src/scriba/app/jobs.py
+msgid "whisper-cli could not use the model chosen."
+msgstr "whisper-cli non è riuscito a usare il modello scelto."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "{layers} layers"
+msgstr "{layers} strati"
+
+#: src/scriba/app/jobs.py
+#, python-brace-format
+msgid "{reason} The Fast model, to use in its place, is not downloaded."
+msgstr "{reason} Il modello Veloce, da usare al suo posto, non è scaricato."
+
+#: src/scriba/app/jobs.py
+#, python-brace-format
+msgid "{reason} The text was made with the Fast model in its place."
+msgstr "{reason} Il testo è stato fatto con il modello Veloce al suo posto."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "{repository} has no file {file}."
+msgstr "In {repository} non c'è il file {file}."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "{size}, {layers}-layer decoder"
+msgstr "{size}, decodificatore a {layers} strati"
+
+#: src/scriba/gui/models_page.py
+#, python-brace-format
+msgid "“{name}” added: it is the quality chosen for the next transcriptions."
+msgstr "“{name}” aggiunto: è la qualità scelta per le prossime trascrizioni."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” cannot be read ({reason})."
+msgstr "“{name}” non si riesce a leggere ({reason})."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” has changed since it was added: add it again."
+msgstr "“{name}” è cambiato da quando è stato aggiunto: aggiungilo di nuovo."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” is a GGUF file: whisper.cpp reads whisper models in its own ggml format (.bin)."
+msgstr "“{name}” è un file GGUF: whisper.cpp legge i modelli whisper solo nel suo formato ggml (.bin)."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” is a model still to be converted (PyTorch, Transformers or CTranslate2): convert it to ggml first."
+msgstr "“{name}” è un modello ancora da convertire (PyTorch, Transformers o CTranslate2): prima va convertito in ggml."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” is cut short: download it or copy it again."
+msgstr "“{name}” è troncato: scaricalo o copialo di nuovo."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” is not a whisper model whisper.cpp can read."
+msgstr "“{name}” non è un modello whisper che whisper.cpp sappia leggere."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” is not there any more ({path})."
+msgstr "“{name}” non c'è più ({path})."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” is too small to be a whisper model."
+msgstr "“{name}” è troppo piccolo per essere un modello whisper."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” knows English only: choose English as the language, or another model."
+msgstr "“{name}” conosce solo l'inglese: scegli l'inglese come lingua, oppure un altro modello."
+
+#: src/scriba/app/custom_models.py
+#, python-brace-format
+msgid "“{name}” is not in Scriba's folder of models: its file was not deleted."
+msgstr "“{name}” non è nella cartella dei modelli di Scriba: il suo file non è stato cancellato."

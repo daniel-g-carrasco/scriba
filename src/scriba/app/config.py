@@ -3,12 +3,15 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import settings
+from scriba.core import speech_languages
+
+from . import custom_models, settings
 from .settings import Notice as Notice, backup_file as backup_file
 
-CONFIG_VERSION = 2
+CONFIG_VERSION = 3
 UPDATE_CHECK_INTERVAL_MINUTES = 30
-MIGRATIONS: dict[int, Callable[[dict], dict]] = {1: lambda data: {"diarization_backend": "auto", **data}}
+MIGRATIONS: dict[int, Callable[[dict], dict]] = {1: lambda data: {"diarization_backend": "auto", **data},
+                                                 2: lambda data: {"custom_models": [], **data}}
 
 
 def _check_backend(value: str) -> None:
@@ -19,7 +22,7 @@ def _check_backend(value: str) -> None:
 @dataclass
 class Config(settings.Fields):
     theme: str = "system"                # "system", "light", "dark"
-    language: str = ""                   # "" = the desktop's; "en", "it"
+    language: str = ""                   # "" = the desktop language
     keep_running: bool = True            # keep working when the window is closed, if the desktop supports it
     models_download_paused: bool = False # a deliberate pause survives the next launch
     check_updates: bool = True           # Windows: a newer release, at start and when the window comes back
@@ -29,8 +32,12 @@ class Config(settings.Fields):
     last_update_offered: str = ""        # version last announced or shown in the update dialog
     last_folder: str = ""                # the folder of the last recording opened, for the next file dialog
     # the transcription's choices, remembered from one to the next
-    speech_language: str = "it"          # "it", "en", "auto"
-    quality: str = "turbo"               # a key of models.WHISPER: "turbo" (fast), "large" (precise)
+    speech_language: str = speech_languages.DEFAULT
+    # a key of models.WHISPER, "turbo" (fast) or "large" (precise), or the id
+    # of one of custom_models
+    quality: str = "turbo"
+    # whisper models of the user's own (app/custom_models.py, Custom.to_json)
+    custom_models: list = field(default_factory=list, metadata={"check": custom_models.check_table})
     speakers: bool = True                # tell the voices apart
     diarization_backend: str = field(default="auto", metadata={"check": _check_backend})
     speaker_count: int = 0               # how many voices; 0: found by the engine

@@ -31,7 +31,7 @@ from pathlib import Path
 from scriba import ENV_PREFIX
 from scriba.app import process
 from scriba.app.task import Failure, Progress, tell
-from scriba.core import callmute, loudness, spans
+from scriba.core import callmute, loudness, spans, speech_languages
 from scriba.data import files
 from scriba.i18n import _
 
@@ -39,7 +39,6 @@ from . import audio
 
 FFMPEG_VARIABLE = f"{ENV_PREFIX}_FFMPEG"        # another ffmpeg (ffprobe is looked for next to it)
 # ISO 639-2, as Matroska wants a track's language
-LANGUAGE_CODES = {"it": "ita", "en": "eng"}
 
 
 # the tag of a sound track that says whose it is, in Scriba's recordings
@@ -318,7 +317,7 @@ def subtitle_arguments(ffmpeg: str, video: str, srt: str, dest: str, subtitle_in
     track = f"-metadata:s:s:{subtitle_index}"
     return [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", video, "-i", srt,
             "-map", "0", "-map", "1", "-c", "copy", "-c:s", "srt",
-            track, f"language={LANGUAGE_CODES.get(language, 'und')}", track, f"title={title}",
+            track, f"language={speech_languages.media_code(language)}", track, f"title={title}",
             "-f", "matroska", "-y", dest]
 
 
