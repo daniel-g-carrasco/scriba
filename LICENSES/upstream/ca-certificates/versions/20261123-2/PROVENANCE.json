@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "package": "mingw-w64-ucrt-x86_64-ca-certificates",
+  "version": "20261123-2",
+  "base": "mingw-w64-ca-certificates",
+  "source_url": "https://repo.msys2.org/mingw/sources/mingw-w64-ca-certificates-20261123-2.src.tar.zst",
+  "source_archive_sha256": "51890ffabbc0c53ad42514bb53e37b5c357e493d2f974a116dfe56d68a5ee046",
+  "source_signature_fingerprint": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+  "recipe_sha256": "5d04005f53fc15e95ba1b4e690a7c8fa2077a27494253ceed89e37b09026e374",
+  "binary_url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-ca-certificates-20261123-2-any.pkg.tar.zst",
+  "binary_archive_sha256": "115709532a5db44918bba5c9d02fe12773963d7a9ec86051c3b34f1e2cd3ec74",
+  "binary_signature_fingerprint": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+  "payloads": [
+    {
+      "source": "https://ftp.debian.org/debian/pool/main/c/ca-certificates/ca-certificates_20261123.tar.xz",
+      "member": "mingw-w64-ca-certificates/ca-certificates_20261123.tar.xz",
+      "sha256": "ca7c16b757f342d34248874edf40e15a85d6dcf221b7e2ef2fe026e4fa4c6a51",
+      "status": "verified"
+    },
+    {
+      "source": "certdata2pem.py",
+      "member": "mingw-w64-ca-certificates/certdata2pem.py",
+      "sha256": "854704f72d8f031946dc6f341a6fad301032be453072bd4a173feb25a860574c",
+      "status": "verified"
+    },
+    {
+      "source": "update-ca-trust",
+      "member": "mingw-w64-ca-certificates/update-ca-trust",
+      "sha256": "b75af1999b537ab8ef60e35fa42f434dd20ae180e4041d752c28647333a6fa37",
+      "status": "verified"
+    },
+    {
+      "source": "update-ca-trust.8",
+      "member": "mingw-w64-ca-certificates/update-ca-trust.8",
+      "sha256": "b052972dd118a3e25f785b6caa141599f0db6fc1d943e9ebcd6ca0e1f0421f60",
+      "status": "verified"
+    },
+    {
+      "source": "001-blacklist-more.patch",
+      "member": "mingw-w64-ca-certificates/001-blacklist-more.patch",
+      "sha256": "166eb2259fc7b054d0a3f5951017bb7606fe0b68d94004c20431c636ef0feaa6",
+      "status": "verified"
+    }
+  ],
+  "files": [
+    {
+      "file": "debian/copyright",
+      "sha256": "1ae033c4679e4440848d2fcf6bc8e57d4da2644662775f401e2fede57862674c",
+      "source_member": "mingw-w64-ca-certificates/ca-certificates_20261123.tar.xz!/ca-certificates/debian/copyright"
+    }
+  ]
+}
