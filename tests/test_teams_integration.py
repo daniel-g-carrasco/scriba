@@ -24,6 +24,7 @@ class PersistenceTest(unittest.TestCase):
         recorder._call_end = callend.CallEnd()
         recorder._teams_people = 0
         recorder._teams_remotes = {}
+        recorder._teams_names = {}
         recorder._teams_summary = teams.ReadingSummary()
         recorder.teams_names, recorder.follow_call = True, False
         at = [0.0]

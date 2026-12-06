@@ -1,5 +1,14 @@
 # Novità di Scriba
 
+## [0.1.19] - 2026-12-06
+
+### Modifiche
+- Le call di Teams si riconoscono dagli identificatori fissi dei controlli di Teams, così la call, il pulsante del microfono e i partecipanti sono seguiti in qualunque lingua di Teams; le parole italiane e inglesi restano come riserva.
+- Con il pannello Partecipanti di Teams aperto, i nomi dei partecipanti e il numero di persone si leggono da lì.
+
+### Correzioni
+- Il nome predefinito di una riunione immediata di Teams («Riunione con …») non viene più proposto come titolo della riunione.
+
 ## [0.1.18] - 2026-12-06
 
 ### Modifiche

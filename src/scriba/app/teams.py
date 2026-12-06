@@ -1,5 +1,7 @@
 """Read-only observations of the call program's window: Teams, or Google
 Meet in a browser (core/meet.py). Pixels stay in memory, never on disk.
+Teams' call, its mute and its people come from the window's elements as
+core/teams.py reads them (AutomationIds first, words in reserve).
 
 UIA and GDI live on one worker with physical coordinates. PrintWindow(2)
 is tried first; a covered, unchanged frame cannot prove freshness and is
@@ -14,7 +16,6 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import math
-import re
 import threading
 from ctypes import wintypes as w
 from dataclasses import dataclass
@@ -49,7 +50,8 @@ class Reading:
     border_bands: teams.Bands | None = None
     remote_names: tuple[str, ...] = ()
     browser: str = ""               # the browser's executable ("chrome") of a Meet call; "" for Teams
-    mute: str = callmute.UNKNOWN    # the user's microphone in the call, where the window says it (Meet)
+    mute: str = callmute.UNKNOWN    # the user's microphone in the call, where the window says it
+    names: tuple[str, ...] = ()     # every person read, the user too where known: for the default title
 
 
 class CapturePolicy:
@@ -250,7 +252,10 @@ class Reader(com.Indicator):
         look = meet.bar(frame.pixels, frame.width, frame.height, frame.width * 4, dpi=frame.dpi)
         return meet.page(elements, window, dpi=dpi, look=look), frame
 
-    def _elements(self, hwnd):
+    def _elements(self, hwnd) -> teams.Window:
+        """The Teams window as core/teams.py reads it: every element's
+        AutomationId and control type, the name and rectangle of those it
+        wants. Without names only the call and the microphone are read."""
         root, found = ctypes.c_void_p(), ctypes.c_void_p()
         try:
             com._checked(com._method(self._uia, 6, w.HWND, ctypes.POINTER(ctypes.c_void_p))(
@@ -259,36 +264,34 @@ class Reader(com.Indicator):
                 root, 4, self._true, ctypes.byref(found)), "FindAll")
             count = ctypes.c_int()
             com._checked(com._method(found, 3, ctypes.POINTER(ctypes.c_int))(found, ctypes.byref(count)), "Length")
-            meeting, tiles = False, []
+            elements = []
             for index in range(count.value):
                 element = ctypes.c_void_p()
                 try:
                     com._checked(com._method(found, 4, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))(
                         found, index, ctypes.byref(element)), "GetElement")
-                    if self._text(element, 29) == "hangup-button":
-                        meeting = True
-                        if not self.names:
-                            break
+                    automation_id = self._text(element, 29)
                     if not self.names:
+                        if automation_id in teams.IDS.values():
+                            name = self._text(element, 23) if automation_id == teams.IDS["microphone"] else ""
+                            elements.append(teams.Element(automation_id, 0, name))
                         continue
                     kind = ctypes.c_int()
                     com._checked(com._method(element, 21, ctypes.POINTER(ctypes.c_int))(
                         element, ctypes.byref(kind)), "ControlType")
-                    if kind.value not in (50011, 50006):  # MenuItem, Image
-                        continue
-                    person = teams.tile_name(self._text(element, 23))
-                    if person is None:
+                    if not teams.wanted(automation_id, kind.value):
+                        elements.append(teams.Element(automation_id, kind.value))
                         continue
                     rect = w.RECT()
                     com._checked(com._method(element, 43, ctypes.POINTER(w.RECT))(
                         element, ctypes.byref(rect)), "BoundingRectangle")
-                    if rect.right - rect.left >= 60 and rect.bottom - rect.top >= 40:
-                        tiles.append((person, (rect.left, rect.top, rect.right, rect.bottom)))
+                    elements.append(teams.Element(automation_id, kind.value, self._text(element, 23),
+                                                  (rect.left, rect.top, rect.right, rect.bottom)))
                 except com.ElementGone:
                     continue        # gone since FindAll: the others are still read
                 finally:
                     com._release(element)
-            return meeting, tiles
+            return teams.window(elements)
         finally:
             com._release(found)
             com._release(root)
@@ -353,36 +356,32 @@ class Reader(com.Indicator):
                 meeting, mute = page.in_call, page.mute
                 tiles = [(teams.Person(name), rect) for name, rect in page.labels]
                 title = (meet.call_title(self._window_text(hwnd)) or "") if meeting else ""
+                # Meet does not mark the user's own tile: every label counts, once
+                remote_names = names = tuple(dict.fromkeys(person.name for person, _rect in tiles))
+                people = len(remote_names)
             else:
-                meeting, tiles = self._elements(hwnd)
-                title = self._meeting_title(hwnd) if meeting and self.names else ""
-                mute = callmute.UNKNOWN
+                window = self._elements(hwnd)
+                meeting, mute, tiles = window.in_call, window.mute, list(window.tiles)
+                title = teams.window_title(self._window_text(hwnd)) if meeting and self.names else ""
+                remote_names, names, people = window.remote_names, window.names, window.people
             if not meeting:
                 continue
             call = {"browser": browser, "mute": mute}
             if not self.names:
                 return Reading("present", meeting=True, **call)
+            known = {"people": people, "title": title, "remote_names": remote_names, "names": names}
             if self._window != hwnd:
                 self._policy, self._window = CapturePolicy(), hwnd
             if self._user32.IsIconic(hwnd):
                 self._policy = CapturePolicy()
-                return Reading("minimized", title=title, **call)
+                return Reading("minimized", **known, **call)
             if not self._user32.IsWindowVisible(hwnd) or not tiles:
-                return Reading("unavailable", title=title, meeting=True, **call)
-            if browser:
-                # Meet does not mark the user's own tile: every label counts, once
-                remotes = tuple(dict.fromkeys(person.name for person, _rect in tiles))
-                people = len(remotes)
-            else:
-                remotes = tuple(person.name for person, _rect in tiles if not person.own)
-                people = len(remotes) + any(person.own for person, _rect in tiles)
-            remote_names = tuple(dict.fromkeys(remotes))
+                return Reading("unavailable", meeting=True, **known, **call)
             rect = self._rect(hwnd)
             if frame is None:
                 frame = self._frame(hwnd)
             if frame is None:
-                return Reading("unavailable", people=people, title=title, meeting=True,
-                               tiles=len(tiles), covered=self.covered, remote_names=remote_names, **call)
+                return Reading("unavailable", meeting=True, tiles=len(tiles), covered=self.covered, **known, **call)
             left, top = rect[0], rect[1]
             pixels, width, height, dpi = frame.pixels, frame.width, frame.height, frame.dpi
             active = []
@@ -403,21 +402,15 @@ class Reader(com.Indicator):
                 best_bands = teams.strongest_bands(best_bands, border.bands)
                 if border.active:
                     active.append(person.name)
-            return Reading("ready", tuple(dict.fromkeys(active)), people, title, tiles=len(tiles),
+            return Reading("ready", tuple(dict.fromkeys(active)), tiles=len(tiles),
                            capture_source=self.capture_source, covered=self.covered, border_sides=best_sides,
-                           border_bands=best_bands if best_sides is not None else None, remote_names=remote_names,
-                           **call)
+                           border_bands=best_bands if best_sides is not None else None, **known, **call)
         if self._looked is None:
             # a Meet page looked at out of a call keeps its gate: the next
             # picture is compared with this one (a covered window's call is
             # then seen by its look)
             self._policy, self._window = CapturePolicy(), None
         return Reading("no-meeting")
-
-    def _meeting_title(self, hwnd) -> str:
-        title = re.split(r"\s+(?:[|–-])\s+(?:Microsoft )?Teams\b", self._window_text(hwnd), maxsplit=1,
-                         flags=re.IGNORECASE)[0].strip()
-        return title if title.casefold() not in {"microsoft teams", "teams", "meeting", "riunione"} else ""
 
     def _uncovered(self, hwnd, rect):
         """Conservative z-order check: even a partial overlap disables screen fallback."""

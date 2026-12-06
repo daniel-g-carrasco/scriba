@@ -50,6 +50,11 @@
   </requires>
 
   <releases>
+    <release version="0.1.19" date="2026-12-06" type="stable">
+      <description>
+        <p>Teams calls, the microphone button and participants are followed from Teams' fixed control identifiers in any language, and an instant meeting's default name is no longer proposed as the title.</p>
+      </description>
+    </release>
     <release version="0.1.18" date="2026-12-06" type="stable">
       <description>
         <p>Muting is read from the Windows microphone indicator in any Windows language, and Google Meet calls and muting are also recognised by the look of the call bar.</p>

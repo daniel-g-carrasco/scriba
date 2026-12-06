@@ -5,6 +5,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 are `0.x` while the app evolves. Stable Windows and Linux packages are
 available from GitHub Releases. Linux Flatpak builds and runtime checks use GNOME Platform 50. The app's metainfo carries a shorter description.
 
+## [0.1.19] - 2026-12-06
+
+### Changed
+- Teams calls are recognised from Teams' fixed control identifiers, so the call, the microphone button and the participants are followed in any Teams language; the Italian and English words remain as a fallback.
+- With Teams' People panel open, participants' names and the number of people are read from it.
+
+### Fixed
+- The default name of an instant Teams meeting (“Meeting with …”) is no longer proposed as the meeting title.
+
 ## [0.1.18] - 2026-12-06
 
 ### Changed

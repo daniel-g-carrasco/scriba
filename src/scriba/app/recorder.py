@@ -19,7 +19,8 @@ silence where it was off (the meter after it falls to nothing). The mute
 inside a call program is not in the sound: that program sends nothing, and
 the microphone's device goes on hearing the room. On Windows 11, with the
 preference on (`follow_call`), Windows' microphone indicator is read once a
-second (app/callmute.py): the stretches muted in the call are kept in the
+second (app/callmute.py), with the call window's microphone button
+(app/teams.py, Teams and Meet): the stretches muted in the call are kept in the
 microphone's `muted`, its sound untouched, and the transcript leaves out
 the microphone's speech there (core/callmute.py, app/jobs.py).
 
@@ -428,6 +429,7 @@ class Recorder:
         self._meeting_title = ""
         self._teams_state, self._teams_people = "", 0
         self._teams_remotes: dict[str, str] = {}
+        self._teams_names: dict[str, str] = {}  # every person read in the call, the user too: for the title
         self._teams_summary = teams.ReadingSummary()
 
     # -- the tracks ----------------------------------------------------------------
@@ -516,7 +518,9 @@ class Recorder:
         watches = [(self._read_bus, "scriba-recorder-bus"), (self._watch_devices, "scriba-recorder-watch")]
         if self.follow_call and (WINDOWS or self.call_indicator is not None):
             watches.append((self._watch_call, "scriba-recorder-call"))
-        if (self.teams_names or self.call_stop_minutes is not None) and (WINDOWS or self.teams_reader is not None):
+        # the call's window: names, the call's end, and the mute its microphone's button shows
+        if ((self.teams_names or self.call_stop_minutes is not None or self.follow_call)
+                and (WINDOWS or self.teams_reader is not None)):
             watches.append((self._watch_teams, "scriba-recorder-teams"))
         for target, name in watches:
             threading.Thread(target=target, name=name, daemon=True).start()
@@ -618,7 +622,7 @@ class Recorder:
 
     def call_state(self, state: str, source: str = "indicator") -> None:
         """The call's mute as a source says it (core/callmute.py): Windows'
-        indicator, or the call's window (Meet's microphone button). Muted
+        indicator, or the call's window (its microphone button). Muted
         while one source says MUTED: that opens a stretch in each
         microphone's `muted`, and the last MUTED gone closes it (UNKNOWN
         changes nothing it has not opened). The sound is not touched."""
@@ -745,6 +749,8 @@ class Recorder:
                 self._teams_people = max(self._teams_people, reading.people)
                 for name in reading.remote_names:
                     self._teams_remotes.setdefault(" ".join(name.split()).casefold(), name)
+                for name in reading.names:
+                    self._teams_names.setdefault(" ".join(name.split()).casefold(), name)
                 if reading.title:
                     self._meeting_title = reading.title
             at = self.elapsed()
@@ -779,7 +785,12 @@ class Recorder:
                 self._call_state_locked(reading.mute, "call-window")
 
     def _teams_metadata(self) -> tuple[str, str]:
+        """(title, peer): the call's own title, unless it is Teams' default
+        name for an instant meeting (core/teams.py); the two-person call's
+        peer, and its name as the title where the title was the peer's."""
         title = self._meeting_title
+        if teams.default_title(title, self._teams_names.values()):
+            title = ""
         if self._teams_people not in (1, 2) or len(self._teams_remotes) != 1:
             return title, ""
         label, peer = next(iter(self._teams_remotes.items()))

@@ -18,9 +18,9 @@ class CaptureTest(unittest.TestCase):
         bounds = (0, 0, 80, 60)
         own = tile_name("Video personale, Ada Example, Microfono disattivato")
         other = tile_name("Cora Example, Microfono disattivato")
-        reader._elements = lambda _hwnd: (True, [(own, bounds), (other, bounds)])
+        reader._elements = lambda _hwnd: teams.teams.Window(True, tiles=((own, bounds), (other, bounds)))
         reader._window, reader._policy = None, teams.CapturePolicy()
-        reader._meeting_title = lambda _hwnd: "Example"
+        reader._window_text = lambda _hwnd: "Example | Microsoft Teams"
         reader._rect = lambda _hwnd: bounds
         reader._uncovered = lambda _hwnd, _bounds: True
         reader._capture = Mock(return_value=bytes((90, 80, 70, 0)) * 80 * 60)
@@ -44,13 +44,13 @@ class CaptureTest(unittest.TestCase):
         reader = teams.Reader.__new__(teams.Reader)
         reader._user32 = Mock()
         reader._call_windows = lambda: [(123, "")]
-        reader._elements = lambda hwnd: (True, [("Ada Example", (0, 0, 80, 60))])
+        reader._elements = lambda hwnd: teams.teams.Window(True, tiles=((teams.teams.Person("Ada Example"), (0, 0, 80, 60)),))
         reader._window, reader._policy = None, teams.CapturePolicy()
         reader._capture = Mock()
         reader._user32.IsIconic.return_value = True
         self.assertEqual(reader.read().state, "minimized")
         reader._capture.assert_not_called()
-        reader._elements = lambda hwnd: (False, [])
+        reader._elements = lambda hwnd: teams.teams.Window()
         self.assertEqual(reader.read().state, "no-meeting")
         reader._capture.assert_not_called()
 

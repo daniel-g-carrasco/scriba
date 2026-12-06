@@ -1,6 +1,18 @@
-"""Teams tile labels, border detection and observation counts."""
+"""Teams' call window read from its UI Automation elements, tile labels,
+border detection and observation counts.
+
+The new Teams (26304, measured on 2026-12-06 in Italian and in English)
+gives its call controls AutomationIds that are the same in every language
+(IDS): they tell the call, the microphone's button and the participants'
+panel. The words (WORDS) are the reserve: the user's mute, which the
+microphone's button says only in its name, and the tiles' labels, whose
+AutomationIds have not been read yet (a call with other people is needed).
+"""
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
+
+from . import callmute
 
 INSET_AT_96_DPI = 5
 MAX_OUTSET = 2
@@ -9,8 +21,21 @@ BLUE_EXCESS = 50
 SIDE_SHARE = 0.60
 EDGE_CONTRAST = 0.20
 
-# Localized accessibility fragments live here alone. English is covered by
-# synthetic tests, not yet verified in a live English Teams meeting.
+# UI Automation control type ids
+GROUP, IMAGE, MENU_ITEM = 50026, 50006, 50011
+
+# AutomationIds of the call window, measured the same in Italian and in English
+IDS = {
+    "leave": "hangup-button",                 # in a call: the button that leaves it
+    "duration": "call-duration-custom",       # the call's clock
+    "microphone": "microphone-button",        # the user's microphone; its state is only in its name
+}
+ROSTER_ITEM = "calling-roster-item-"          # + the person's id: one per person in the open panel
+ROSTER_MIC = "roster-mic-button-"             # + the same id: the person's microphone, named by its state
+
+# Localized accessibility fragments live here alone. The microphone's names
+# and the default titles are measured in Italian and in English; the
+# tiles' words are verified in Italian only.
 WORDS = {
     "own": ("Video personale", "Your video", "Self video"),
     "sharing": ("Contenuto condiviso", "Content shared", "Shared content"),
@@ -18,7 +43,14 @@ WORDS = {
                  "Microfono", "Audio riattivato", "Ha il menu", "video on", "Has producer",
                  "notifications", "Context menu", "Microphone", "Audio unmuted", "Has context menu"),
     "external": ("Esterno sconosciuto", "Non verificato", "Esterno", "Unknown external", "Unverified", "External"),
+    "microphone_off": ("Riattiva microfono", "Unmute mic"),     # offered while the microphone is off
+    "microphone_on": ("Disattiva microfono", "Mute mic"),       # offered while it is on
+    "default_title": ("Riunione con ", "Meeting with "),        # an instant meeting's name, then its organizer
+    "no_title": ("Microsoft Teams", "Teams", "Meeting", "Riunione"),
 }
+# a meeting named by a person read in the call after this many words at
+# most ("Riunione con <name>" in any language) has Teams' default name
+DEFAULT_TITLE_WORDS = 3
 
 
 @dataclass(frozen=True)
@@ -88,7 +120,14 @@ class ReadingSummary:
         self.without_border = 0
 
 
-def tile_name(text: str) -> Person | None:
+def _fold(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def tile_name(text: str, known: Iterable[str] = ()) -> Person | None:
+    """The person of a tile's label, by its words; in a language without
+    them, a label that begins with a name of the participants' panel
+    (`known`) and a comma is that person's tile."""
     text = text.strip()
     if not text or text.casefold().startswith(tuple(s.casefold() for s in WORDS["sharing"])):
         return None
@@ -100,6 +139,10 @@ def tile_name(text: str) -> Person | None:
     pattern = r",\s*(?:" + "|".join(re.escape(s) for s in WORDS["metadata"]) + ")"
     match = re.search(pattern, text, flags=re.IGNORECASE)
     if match is None:
+        folded = _fold(text)
+        for name in sorted(known, key=len, reverse=True):
+            if name and folded.startswith(_fold(name) + ","):
+                return Person(name, own)
         return None
     name = text[:match.start()].strip()
     for suffix in WORDS["external"]:
@@ -107,6 +150,142 @@ def tile_name(text: str) -> Person | None:
             name = name[:-len(suffix)].strip()
             break
     return Person(name, own) if name else None
+
+
+def roster_name(text: str, microphone: str = "", labels: Iterable[str] = ()) -> str:
+    """The display name of a person in the participants' panel, from the
+    item's name "<name>, <role>, <state>". The role and the state are in
+    the app's language, so they are left out by position: the state is
+    the person's microphone image's name (`microphone`); a name with a
+    comma in it is kept whole when a tile's label (`labels`) has it; else
+    the name is the first part."""
+    parts = [part.strip() for part in text.split(",")]
+    if len(parts) > 1 and microphone and _fold(parts[-1]) == _fold(microphone):
+        parts.pop()
+    folded = {_fold(label) for label in labels}
+    for end in range(len(parts), 1, -1):
+        whole = ", ".join(parts[:end])
+        if _fold(whole) in folded:
+            return whole
+    return parts[0]
+
+
+def microphone_mute(name: str) -> str:
+    """The user's mute from the name of the microphone's button: the button
+    offers the other state, and gives no state of its own (measured)."""
+    folded = _fold(name)
+    for key, state in (("microphone_off", callmute.MUTED), ("microphone_on", callmute.UNMUTED)):
+        if folded in {_fold(word) for word in WORDS[key]}:
+            return state
+    return callmute.UNKNOWN
+
+
+def window_title(text: str) -> str:
+    """The meeting's part of a Teams window's title ("<meeting> | Microsoft
+    Teams"); "" when it is only the program's name."""
+    title = re.split(r"\s+(?:[|–-])\s+(?:Microsoft )?Teams\b", text, maxsplit=1,
+                     flags=re.IGNORECASE)[0].strip()
+    return "" if _fold(title) in {_fold(word) for word in WORDS["no_title"]} else title
+
+
+def default_title(title: str, names: Iterable[str] = ()) -> bool:
+    """Whether a meeting's title is Teams' default name for an instant
+    meeting ("Riunione con <organizer>"), which says nothing: in any
+    language a few words and then the name of a person read in the call
+    (the user included); else by the measured words. A title that is a
+    name alone is a call's (recorder.py turns it into "Call with")."""
+    folded = _fold(title)
+    if folded.startswith(tuple(_fold(word) + " " for word in WORDS["default_title"])):
+        return True
+    for name in names:
+        name = _fold(name)
+        if name and folded.endswith(" " + name):
+            words = folded[:-len(name)].split()
+            if 1 <= len(words) <= DEFAULT_TITLE_WORDS:
+                return True
+    return False
+
+
+@dataclass(frozen=True)
+class Element:
+    """A UI Automation element of the Teams window: its AutomationId, its
+    control type, and, where `wanted`, its name and its rectangle in
+    physical pixels (left, top, right, bottom)."""
+    automation_id: str
+    kind: int
+    name: str = ""
+    rect: tuple[int, int, int, int] = (0, 0, 0, 0)
+
+
+def wanted(automation_id: str, kind: int) -> bool:
+    """Whether the reading needs the element's name and rectangle: the
+    microphone's button, the panel's people, and the tiles' kinds."""
+    return (automation_id == IDS["microphone"] or automation_id.startswith((ROSTER_ITEM, ROSTER_MIC))
+            or kind in (MENU_ITEM, IMAGE))
+
+
+@dataclass(frozen=True)
+class Window:
+    """What the Teams window says: in a call, the user's mute, the tiles
+    with their people, and the names in the participants' panel when the
+    user has opened it (Scriba never opens it)."""
+    in_call: bool = False
+    mute: str = callmute.UNKNOWN
+    tiles: tuple[tuple[Person, tuple[int, int, int, int]], ...] = ()
+    roster: tuple[str, ...] = ()
+
+    @property
+    def own(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(person.name for person, _rect in self.tiles if person.own))
+
+    @property
+    def remote_names(self) -> tuple[str, ...]:
+        """The others: the tiles' and, when the user's own tile tells the
+        user apart (the panel does not mark the user), the panel's."""
+        own = {_fold(name) for name in self.own}
+        names = [person.name for person, _rect in self.tiles if not person.own]
+        if own:
+            names += [name for name in self.roster if _fold(name) not in own]
+        unique = {}
+        for name in names:
+            unique.setdefault(_fold(name), name)
+        return tuple(unique.values())
+
+    @property
+    def people(self) -> int:
+        tiles = len({_fold(person.name) for person, _rect in self.tiles if not person.own}) + bool(self.own)
+        return max(tiles, len(self.roster))
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Every person read, the user too: for the default title."""
+        return tuple(dict.fromkeys((*self.own, *self.remote_names, *self.roster)))
+
+
+TILE_MIN = (60, 40)                 # physical pixels: a smaller labelled image is not a tile
+
+
+def window(elements: Iterable[Element]) -> Window:
+    """The Teams window from its elements. In a call by the leave button,
+    or by the call's clock with the microphone's button together; the mute
+    by the microphone's name where it is known."""
+    elements = list(elements)
+    ids = {element.automation_id for element in elements}
+    in_call = IDS["leave"] in ids or {IDS["duration"], IDS["microphone"]} <= ids
+    mute = next((microphone_mute(element.name) for element in elements
+                 if element.automation_id == IDS["microphone"]), callmute.UNKNOWN)
+    states = {element.automation_id[len(ROSTER_MIC):]: element.name for element in elements
+              if element.automation_id.startswith(ROSTER_MIC)}
+    labelled = [element for element in elements if element.kind in (MENU_ITEM, IMAGE)
+                and element.rect[2] - element.rect[0] >= TILE_MIN[0]
+                and element.rect[3] - element.rect[1] >= TILE_MIN[1]]
+    by_words = [person.name for element in labelled if (person := tile_name(element.name)) is not None]
+    roster = tuple(dict.fromkeys(
+        roster_name(element.name, states.get(element.automation_id[len(ROSTER_ITEM):], ""), by_words)
+        for element in elements if element.automation_id.startswith(ROSTER_ITEM) and element.name.strip()))
+    tiles = tuple((person, element.rect) for element in labelled
+                  if (person := tile_name(element.name, roster)) is not None)
+    return Window(in_call, mute, tiles, roster)
 
 
 @dataclass(frozen=True)
