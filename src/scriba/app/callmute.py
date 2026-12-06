@@ -12,17 +12,22 @@ da:"). Windows only; one IUIAutomation per thread (COM's apartment).
 
 Every COM method is called through its slot in the interface's table, with
 the argument and result types set (UIAutomationClient.h's order).
+
+The indicator's own phrases are read once from the package that draws it
+(system_phrases): the state is then told in whatever language Windows
+shows, and the word tables of core/callmute.py are the reserve.
 """
 
 from __future__ import annotations
 
 import ctypes
+import functools
 import threading
 import uuid
 from collections.abc import Callable
 from ctypes import wintypes
 
-from scriba.app.log import complain
+from scriba.app.log import complain, note
 from scriba.core import callmute
 
 EVERY_S = 1.0
@@ -41,6 +46,62 @@ UIA_E_ELEMENTNOTAVAILABLE = 0x80040201
 IUIA_ELEMENT_FROM_HANDLE, IUIA_CREATE_PROPERTY_CONDITION = 6, 23
 ELEMENT_FIND_ALL, ELEMENT_NAME, ELEMENT_CLASS_NAME = 6, 23, 30
 ARRAY_LENGTH, ARRAY_ELEMENT = 3, 4
+
+
+# the package that draws the notification area, and its phrases for the
+# microphone (read on 06/12/2026, Windows 11 26100: core/callmute.py)
+SHELL_FAMILY = "MicrosoftWindows.Client.Core_cw5n1h2txyewy"
+SHELL_RESOURCES = "ms-resource://MicrosoftWindows.Client.Core/SystemTray/Resources/"
+PHRASE_KEYS = {
+    "muted": ("MicrophoneMutedPrefix",),
+    "unmuted": ("MicrophoneUnmutedPrefix",),
+    "microphone": ("PrivacyTooltipMicInUseBy", "PrivacyTooltipAppsUsingMic"),
+}
+ERROR_INSUFFICIENT_BUFFER = 122
+
+
+def _shell_package() -> str:
+    """The full name of the package that draws the notification area;
+    OSError when Windows has none of that family (Windows 10, an older 11)."""
+    kernel = ctypes.WinDLL("kernel32")
+    lookup = kernel.GetPackagesByPackageFamily
+    lookup.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.UINT), ctypes.POINTER(wintypes.LPWSTR),
+                       ctypes.POINTER(wintypes.UINT), wintypes.LPWSTR]
+    lookup.restype = ctypes.c_long
+    count, length = wintypes.UINT(0), wintypes.UINT(0)
+    result = lookup(SHELL_FAMILY, ctypes.byref(count), None, ctypes.byref(length), None)
+    if result not in (0, ERROR_INSUFFICIENT_BUFFER) or not count.value:
+        raise OSError(f"GetPackagesByPackageFamily: {result}, {count.value} packages")
+    names, text = (wintypes.LPWSTR * count.value)(), ctypes.create_unicode_buffer(length.value)
+    result = lookup(SHELL_FAMILY, ctypes.byref(count), names, ctypes.byref(length), text)
+    if result != 0 or not names[0]:
+        raise OSError(f"GetPackagesByPackageFamily: {result}")
+    return names[0]
+
+
+def _resource(package: str, key: str) -> str:
+    """A string of the package's resources in the language Windows shows;
+    OSError when it has no such key."""
+    load = ctypes.WinDLL("shlwapi").SHLoadIndirectString
+    load.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.UINT, ctypes.c_void_p]
+    load.restype = ctypes.c_long
+    text = ctypes.create_unicode_buffer(512)
+    _checked(load(f"@{{{package}?{SHELL_RESOURCES}{key}}}", text, len(text), None), f"SHLoadIndirectString({key})")
+    return text.value
+
+
+@functools.cache
+def system_phrases() -> callmute.Phrases:
+    """The microphone indicator's phrases as this Windows words them, read
+    once; no phrases (the tables then) where they cannot be read, said in
+    the log once."""
+    try:
+        package = _shell_package()
+        found = {kind: tuple(_resource(package, key) for key in keys) for kind, keys in PHRASE_KEYS.items()}
+    except (OSError, AttributeError) as e:        # AttributeError: a Windows without the function
+        note(f"the microphone indicator's phrases are not readable from Windows, the word tables are used: {e}")
+        return callmute.NO_PHRASES
+    return callmute.Phrases.of(**found)
 
 
 class _GUID(ctypes.Structure):
@@ -90,7 +151,8 @@ class Indicator:
     `read()`: its name, None when there is none (no app uses the microphone);
     OSError when the reading fails. close() when done."""
 
-    def __init__(self) -> None:
+    def __init__(self, phrases: callmute.Phrases | None = None) -> None:
+        self.phrases = system_phrases() if phrases is None else phrases
         self._ole = ctypes.WinDLL("ole32")
         self._oleaut = ctypes.WinDLL("oleaut32")
         self._user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -160,7 +222,7 @@ class Indicator:
                     if self._text(element, ELEMENT_CLASS_NAME) not in INDICATOR_CLASSES:
                         continue
                     name = self._text(element, ELEMENT_NAME)
-                    if callmute.microphone_line(name):
+                    if callmute.microphone_line(name, self.phrases):
                         return name
                 except ElementGone:
                     continue
@@ -186,13 +248,13 @@ def follow(told: Callable[[str], None], stop: threading.Event, every: float = EV
     state (core/callmute.py) given to `told`, also when it did not change.
     A failed reading keeps the last state; the indicator that cannot be
     opened at all gives UNKNOWN once and the thread ends (said in the log)."""
-    reading = callmute.Reading()
     try:
         indicator = opener()
     except OSError as e:
         complain("opening UI Automation for the call's mute", e)
         told(callmute.UNKNOWN)
         return
+    reading = callmute.Reading(getattr(indicator, "phrases", callmute.NO_PHRASES))
     try:
         while not stop.wait(every):
             try:

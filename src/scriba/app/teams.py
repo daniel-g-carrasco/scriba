@@ -5,7 +5,9 @@ UIA and GDI live on one worker with physical coordinates. PrintWindow(2)
 is tried first; a covered, unchanged frame cannot prove freshness and is
 unavailable. Screen fallback is allowed only when no higher window overlaps.
 A browser window is looked at only when its title is a Meet page's, and is
-in a call only with Meet's leave button: a video is never a call.
+in a call only with Meet's leave button, by its words or by the look of the
+call bar (core/meet.py, bar): a video is never a call. The window is
+captured once a reading, for the bar and for who speaks.
 """
 from __future__ import annotations
 
@@ -66,6 +68,15 @@ class CapturePolicy:
         return printed if fresh else None
 
 
+@dataclass(frozen=True)
+class _Frame:
+    """A window's picture in memory: top-down BGRA, its size and dpi."""
+    pixels: bytes
+    width: int
+    height: int
+    dpi: int
+
+
 class _BitmapInfo(ctypes.Structure):
     _fields_ = [("size", w.DWORD), ("width", w.LONG), ("height", w.LONG),
                 ("planes", w.WORD), ("bits", w.WORD), ("compression", w.DWORD),
@@ -84,6 +95,7 @@ class Reader(com.Indicator):
         self._meet_condition = ctypes.c_void_p()
         self._dpi = None
         self._policy, self._window = CapturePolicy(), None
+        self._looked = None
         self.capture_source = "unavailable"
         self.covered = None
         try:
@@ -182,8 +194,9 @@ class Reader(com.Indicator):
         text = ctypes.create_unicode_buffer(512)
         return text.value if self._user32.GetWindowTextW(hwnd, text, len(text)) else ""
 
-    def _meet_page(self, hwnd) -> meet.Page:
-        """The buttons and texts of a Meet window, as core/meet.py reads them."""
+    def _meet_elements(self, hwnd):
+        """(elements, window's rectangle, dpi) of a Meet window: its buttons
+        and texts, as core/meet.py reads them."""
         root, found = ctypes.c_void_p(), ctypes.c_void_p()
         try:
             com._checked(com._method(self._uia, 6, w.HWND, ctypes.POINTER(ctypes.c_void_p))(
@@ -216,19 +229,26 @@ class Reader(com.Indicator):
                                                  (rect.left, rect.top, rect.right, rect.bottom)))
                 finally:
                     com._release(element)
-            return meet.page(elements, self._rect(hwnd), dpi=self._user32.GetDpiForWindow(hwnd) or 96)
+            return elements, self._rect(hwnd), self._user32.GetDpiForWindow(hwnd) or 96
         finally:
             com._release(found)
             com._release(root)
 
-    def _page(self, hwnd, browser):
-        """(in a call, tiles as (Person, rectangle), title, mute) of a window."""
-        if not browser:
-            meeting, tiles = self._elements(hwnd)
-            return meeting, tiles, self._meeting_title(hwnd) if meeting and self.names else "", callmute.UNKNOWN
-        page = self._meet_page(hwnd)
-        tiles = [(teams.Person(name), rect) for name, rect in page.labels]
-        return page.in_call, tiles, meet.call_title(self._window_text(hwnd)) or "", page.mute
+    def _meet_look(self, hwnd):
+        """(meet.Page, the frame or None) of a Meet window: its words, and
+        the call bar's look where the words do not tell the call and the
+        mute (another language); the frame is kept for who speaks."""
+        elements, window, dpi = self._meet_elements(hwnd)
+        page = meet.page(elements, window, dpi=dpi)
+        if page.in_call and page.mute != callmute.UNKNOWN:
+            return page, None
+        if self._user32.IsIconic(hwnd) or not self._user32.IsWindowVisible(hwnd):
+            return page, None
+        frame = self._frame(hwnd)
+        if frame is None:
+            return page, None
+        look = meet.bar(frame.pixels, frame.width, frame.height, frame.width * 4, dpi=frame.dpi)
+        return meet.page(elements, window, dpi=dpi, look=look), frame
 
     def _elements(self, hwnd):
         root, found = ctypes.c_void_p(), ctypes.c_void_p()
@@ -304,11 +324,39 @@ class Reader(com.Indicator):
             if source:
                 self._user32.ReleaseDC(None, source)
 
+    def _frame(self, hwnd) -> _Frame | None:
+        """The window's picture, through the freshness gate (CapturePolicy);
+        None when it cannot be trusted. Once a reading at most: the gate
+        compares each picture with the one before."""
+        if self._window != hwnd:
+            self._policy, self._window = CapturePolicy(), hwnd
+        self._looked = hwnd
+        rect = self._rect(hwnd)
+        printed = self._capture(hwnd, rect)
+        self.covered = not self._uncovered(hwnd, rect)
+        screen = self._capture(hwnd, rect, screen=True) if not self.covered else None
+        pixels = self._policy.choose(printed, screen)
+        if pixels is None:
+            return None
+        self.capture_source = "print-window" if pixels is printed else "screen"
+        left, top, right, bottom = rect
+        return _Frame(pixels, right - left, bottom - top, self._user32.GetDpiForWindow(hwnd) or 96)
+
     def read(self):
         self.capture_source = "unavailable"
         self.covered = None
+        self._looked = None
         for hwnd, browser in self._call_windows():
-            meeting, tiles, title, mute = self._page(hwnd, browser)
+            frame = None
+            if browser:
+                page, frame = self._meet_look(hwnd)
+                meeting, mute = page.in_call, page.mute
+                tiles = [(teams.Person(name), rect) for name, rect in page.labels]
+                title = (meet.call_title(self._window_text(hwnd)) or "") if meeting else ""
+            else:
+                meeting, tiles = self._elements(hwnd)
+                title = self._meeting_title(hwnd) if meeting and self.names else ""
+                mute = callmute.UNKNOWN
             if not meeting:
                 continue
             call = {"browser": browser, "mute": mute}
@@ -330,17 +378,13 @@ class Reader(com.Indicator):
                 people = len(remotes) + any(person.own for person, _rect in tiles)
             remote_names = tuple(dict.fromkeys(remotes))
             rect = self._rect(hwnd)
-            printed = self._capture(hwnd, rect)
-            self.covered = not self._uncovered(hwnd, rect)
-            screen = self._capture(hwnd, rect, screen=True) if not self.covered else None
-            pixels = self._policy.choose(printed, screen)
-            if pixels is None:
+            if frame is None:
+                frame = self._frame(hwnd)
+            if frame is None:
                 return Reading("unavailable", people=people, title=title, meeting=True,
                                tiles=len(tiles), covered=self.covered, remote_names=remote_names, **call)
-            self.capture_source = "print-window" if pixels is printed else "screen"
-            left, top, right, bottom = rect
-            width, height = right - left, bottom - top
-            dpi = self._user32.GetDpiForWindow(hwnd)
+            left, top = rect[0], rect[1]
+            pixels, width, height, dpi = frame.pixels, frame.width, frame.height, frame.dpi
             active = []
             best_sides = None
             best_bands = teams.NO_BANDS
@@ -363,7 +407,11 @@ class Reader(com.Indicator):
                            capture_source=self.capture_source, covered=self.covered, border_sides=best_sides,
                            border_bands=best_bands if best_sides is not None else None, remote_names=remote_names,
                            **call)
-        self._policy, self._window = CapturePolicy(), None
+        if self._looked is None:
+            # a Meet page looked at out of a call keeps its gate: the next
+            # picture is compared with this one (a covered window's call is
+            # then seen by its look)
+            self._policy, self._window = CapturePolicy(), None
         return Reading("no-meeting")
 
     def _meeting_title(self, hwnd) -> str:

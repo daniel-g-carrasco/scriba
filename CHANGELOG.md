@@ -5,6 +5,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 are `0.x` while the app evolves. Stable Windows and Linux packages are
 available from GitHub Releases. Linux Flatpak builds and runtime checks use GNOME Platform 50. The app's metainfo carries a shorter description.
 
+## [0.1.18] - 2026-12-06
+
+### Changed
+- Muting in the call is read from Windows' microphone indicator in the language Windows is installed in, not only in Italian and English.
+- Google Meet calls and muting are also recognised by the look of the call bar (the red leave button, the red microphone button), so Meet in any language is followed. When Meet's own words are recognised they still decide.
+
 ## [0.1.17] - 2026-12-06
 
 ### Added

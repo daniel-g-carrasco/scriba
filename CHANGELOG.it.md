@@ -1,5 +1,11 @@
 # Novità di Scriba
 
+## [0.1.18] - 2026-12-06
+
+### Modifiche
+- Il microfono spento nella call si legge dall’indicatore del microfono di Windows nella lingua in cui Windows è installato, non solo in italiano e inglese.
+- Le call di Google Meet e il microfono spento si riconoscono anche dall’aspetto della barra della call (il pulsante rosso per uscire, il pulsante rosso del microfono), così Meet è seguito in qualunque lingua. Quando le parole di Meet sono riconosciute, decidono ancora loro.
+
 ## [0.1.17] - 2026-12-06
 
 ### Aggiunte

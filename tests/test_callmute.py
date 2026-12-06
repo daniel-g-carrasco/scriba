@@ -63,6 +63,76 @@ class WordsTest(unittest.TestCase):
         self.assertEqual(reading.read(None), callmute.UNKNOWN)      # the call let the microphone go
 
 
+# the phrases read from Windows 11 26100 in Italian on 06/12/2026 (app/callmute.py, system_phrases)
+ITALIAN = callmute.Phrases.of(muted=("Audio disattivato: ",), unmuted=("Audio riattivato: ",),
+                              microphone=("Microfono in uso da:", "App che usano il microfono:"))
+# a language no table knows, with made-up words: what the system would give
+INVENTED = callmute.Phrases.of(muted=("Zon muted:",), unmuted=("Zon unmuted:",),
+                               microphone=("Mikra brukt av:", "Apper med mikra:"))
+INVENTED_MUTED = "Mikra Zon muted: Microsoft Teams\nTrykk WIN+ALT+K.\n\nApper med mikra:\nMicrosoft Teams"
+INVENTED_UNMUTED = INVENTED_MUTED.replace("Zon muted", "Zon unmuted")
+
+
+class SystemPhrasesTest(unittest.TestCase):
+    def test_the_systems_italian_phrases_read_the_texts_measured_on_windows_11(self):
+        self.assertEqual(callmute.state_of(MUTED_IT, ITALIAN), callmute.MUTED)
+        self.assertEqual(callmute.state_of(UNMUTED_IT, ITALIAN), callmute.UNMUTED)
+        self.assertEqual(callmute.state_of("Privacy Microfono in uso da:\nprova.exe", ITALIAN), callmute.UNKNOWN)
+
+    def test_any_language_is_read_with_the_systems_phrases_and_not_without(self):
+        self.assertEqual(callmute.state_of(INVENTED_MUTED, INVENTED), callmute.MUTED)
+        self.assertEqual(callmute.state_of(INVENTED_UNMUTED, INVENTED), callmute.UNMUTED)
+        self.assertEqual(callmute.state_of(INVENTED_MUTED), callmute.UNKNOWN)
+        self.assertEqual(callmute.microphone_line(INVENTED_MUTED), "")
+        self.assertEqual(callmute.microphone_line(INVENTED_MUTED, INVENTED), "mikra zon muted: microsoft teams")
+
+    def test_a_phrase_is_matched_word_by_word(self):
+        # "muted" is inside "unmuted" as letters, not as a word
+        self.assertEqual(callmute.state_of(INVENTED_UNMUTED, INVENTED), callmute.UNMUTED)
+        self.assertEqual(callmute.state_of(INVENTED_MUTED.replace("Zon muted", "Zon mutedx"), INVENTED),
+                         callmute.UNKNOWN)
+
+    def test_another_icon_with_the_mute_words_is_not_the_microphone(self):
+        for speaker in ("Altoparlanti: Audio disattivato", "Altoparlanti\nAudio disattivato: 42%"):
+            self.assertEqual(callmute.microphone_line(speaker, ITALIAN), "", speaker)
+            self.assertEqual(callmute.state_of(speaker, ITALIAN), callmute.UNKNOWN, speaker)
+
+    def test_a_heading_alone_on_its_line_brings_the_next(self):
+        name = "Zeg\nMikra brukt av:\nprova.exe"
+        self.assertEqual(callmute.microphone_line(name, INVENTED), "zeg mikra brukt av:")
+        name = "Zeg\nMikra Zon muted: Microsoft Teams\nApper med mikra:\nMicrosoft Teams"
+        self.assertEqual(callmute.state_of(name, INVENTED), callmute.MUTED)
+
+    def test_the_reading_keeps_its_phrases(self):
+        reading = callmute.Reading(INVENTED)
+        self.assertEqual(reading.read(INVENTED_MUTED), callmute.MUTED)
+        self.assertEqual(reading.failed(), callmute.MUTED)
+        self.assertEqual(callmute.Phrases.of(muted=("", "  ")), callmute.NO_PHRASES)
+
+    @unittest.skipUnless(_setup.WINDOWS, "Windows only")
+    def test_the_real_windows_gives_its_phrases_or_none(self):
+        # read only: the strings of the package that draws the notification area, in the language Windows shows
+        from scriba.app import callmute as indicator
+        indicator.system_phrases.cache_clear()
+        phrases = indicator.system_phrases()
+        self.assertIsInstance(phrases, callmute.Phrases)
+        if phrases != callmute.NO_PHRASES:
+            self.assertTrue(phrases.muted and phrases.unmuted and phrases.microphone, phrases)
+            self.assertNotEqual(phrases.muted, phrases.unmuted)
+
+    @unittest.skipUnless(_setup.WINDOWS, "Windows only")
+    def test_a_windows_without_the_package_falls_back_to_the_tables_said_once(self):
+        from scriba.app import callmute as indicator
+        indicator.system_phrases.cache_clear()
+        try:
+            with mock.patch.object(indicator, "_shell_package", side_effect=OSError("no package")),                     mock.patch.object(indicator, "note") as said:
+                self.assertEqual(indicator.system_phrases(), callmute.NO_PHRASES)
+                self.assertEqual(indicator.system_phrases(), callmute.NO_PHRASES)
+            said.assert_called_once()
+        finally:
+            indicator.system_phrases.cache_clear()
+
+
 class SpansTest(unittest.TestCase):
     def test_the_stretches_go_into_a_tag_and_back(self):
         spans = ((12.5, 45.0), (78.25, None))
@@ -84,8 +154,8 @@ class SpansTest(unittest.TestCase):
 class FakeIndicator:
     """The indicator's names in turn; an OSError where a reading fails."""
 
-    def __init__(self, names):
-        self.names, self.closed = list(names), False
+    def __init__(self, names, phrases=callmute.NO_PHRASES):
+        self.names, self.closed, self.phrases = list(names), False, phrases
 
     def read(self):
         name = self.names.pop(0) if self.names else None
@@ -111,6 +181,18 @@ class FollowTest(unittest.TestCase):
         indicator.follow(heard, stop, 0.01, lambda: fake)
         self.assertEqual(told, ["unmuted", "muted", "muted", "muted", "unmuted", "unknown"])
         self.assertTrue(fake.closed)
+
+    def test_the_indicator_s_phrases_read_its_states(self):
+        from scriba.app import callmute as indicator
+        fake = FakeIndicator([INVENTED_MUTED, INVENTED_UNMUTED], INVENTED)
+        told, stop = [], threading.Event()
+
+        def heard(state):
+            told.append(state)
+            if len(told) == 2:
+                stop.set()
+        indicator.follow(heard, stop, 0.01, lambda: fake)
+        self.assertEqual(told, ["muted", "unmuted"])
 
     def test_ui_automation_that_cannot_open_says_unknown_once(self):
         from scriba.app import callmute as indicator

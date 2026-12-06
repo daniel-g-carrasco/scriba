@@ -56,6 +56,35 @@ def presentation(frame, left, top, right, bottom):
     frame.outline(left + 20, top + 60, right - 20, bottom - 40, 4)
 
 
+GREY = (60, 64, 67)
+RED = (234, 67, 53)
+WHITE = (232, 234, 237)
+
+
+def call_bar(frame, *, muted=False, camera_off=False, scale=1.0, colour=RED):
+    """A made-up call bar at the frame's foot, after Meet's design: the
+    clock on the left, the middle group (microphone, camera, two more,
+    the leave pill), icons on the right. Not a picture of a real Meet."""
+    def at(value):
+        return round(value * scale)
+    bottom = frame.height - at(20)
+    top = bottom - at(40)
+    frame.fill(at(24), top + at(12), at(60), top + at(28), WHITE)              # the clock
+    x = frame.width // 2 - at(200)
+    for index in range(4):
+        red = (index == 0 and muted) or (index == 1 and camera_off)
+        frame.fill(x, top, x + at(40), bottom, colour if red else GREY)
+        frame.fill(x + at(14), top + at(12), x + at(26), top + at(28), WHITE)  # the icon
+        x += at(48)
+    frame.fill(x, top, x + at(64), bottom, colour)                              # leave
+    frame.fill(x + at(24), top + at(16), x + at(40), top + at(24), WHITE)
+    frame.fill(frame.width - at(60), top + at(10), frame.width - at(40), top + at(30), WHITE)
+
+
+def look(frame, dpi=96):
+    return meet.bar(bytes(frame.pixels), frame.width, frame.height, frame.width * 4, dpi=dpi)
+
+
 class PageTest(unittest.TestCase):
     def test_the_window_title_names_a_meet_page_and_a_bare_code_is_no_title(self):
         self.assertEqual(meet.call_title("Meet - abc-defg-hij - Registrazione con videocamera e microfono - "
@@ -173,6 +202,76 @@ class SpeakingTest(unittest.TestCase):
             meet.speaking(b"", 10, 10, 40, self.LABEL)
 
 
+class BarTest(unittest.TestCase):
+    """The call bar's look, on made-up pictures (call_bar)."""
+
+    def test_the_red_pill_is_the_call_and_a_red_first_button_the_mute(self):
+        frame = Frame(1200, 700)
+        call_bar(frame)
+        self.assertEqual(look(frame), meet.Bar(True, callmute.UNMUTED))
+        call_bar(frame, muted=True)
+        self.assertEqual(look(frame), meet.Bar(True, callmute.MUTED))
+
+    def test_the_camera_off_alone_is_not_the_microphone_off(self):
+        frame = Frame(1200, 700)
+        call_bar(frame, camera_off=True)
+        self.assertEqual(look(frame), meet.Bar(True, callmute.UNMUTED))
+        call_bar(frame, muted=True, camera_off=True)
+        self.assertEqual(look(frame), meet.Bar(True, callmute.MUTED))
+
+    def test_another_red_works_as_well(self):
+        # a deeper red than the design's, as a newer Meet could draw it
+        frame = Frame(1200, 700)
+        call_bar(frame, muted=True, colour=(200, 50, 40))
+        self.assertEqual(look(frame), meet.Bar(True, callmute.MUTED))
+
+    def test_without_the_pill_there_is_no_call(self):
+        waiting = Frame(1200, 700, (255, 255, 255))
+        waiting.fill(500, 300, 540, 340, RED)                    # the preview's microphone, off
+        waiting.fill(560, 640, 680, 680, GOOGLE_BLUE)            # "join", a blue pill
+        self.assertEqual(look(waiting), meet.Bar())
+        self.assertEqual(look(Frame(1200, 700)), meet.Bar())
+
+    def test_a_red_video_reaching_into_the_band_is_no_pill(self):
+        frame = Frame(1200, 700)
+        frame.fill(100, 300, 400, 690, RED)                      # a red picture down to the foot
+        self.assertEqual(look(frame), meet.Bar())
+        frame.fill(700, 560, 760, 600, RED)                      # a red pill-sized box above the bar
+        self.assertEqual(look(frame), meet.Bar())
+
+    def test_a_pill_with_no_buttons_beside_is_a_call_with_the_mute_unknown(self):
+        frame = Frame(1200, 700)
+        frame.fill(600, 640, 664, 680, RED)
+        self.assertEqual(look(frame), meet.Bar(True, callmute.UNKNOWN))
+
+    def test_the_bar_scales_with_the_dpi(self):
+        frame = Frame(2400, 1400)
+        call_bar(frame, muted=True, scale=2)
+        self.assertEqual(look(frame, dpi=192), meet.Bar(True, callmute.MUTED))
+        self.assertEqual(look(frame, dpi=96), meet.Bar())       # at 96 dpi the pill is too tall
+
+    def test_the_words_decide_where_they_are_known_and_the_look_elsewhere(self):
+        label = Element(TEXT, "Ada Example", "", (33, 908, 143, 929))
+        muted, on = meet.Bar(True, callmute.MUTED), meet.Bar(True, callmute.UNMUTED)
+        known = [Element(BUTTON, "Esci dalla chiamata"), Element(BUTTON, "Disattiva microfono"), label]
+        self.assertEqual(meet.page(known, WINDOW, look=muted).mute, callmute.UNMUTED)
+        # a page in a language the tables do not know (made-up words)
+        other = [Element(BUTTON, "Zorvat"), Element(BUTTON, "Mikro plen (Ctrl + D)"), label]
+        self.assertEqual(meet.page(other, WINDOW), meet.Page(False))
+        page = meet.page(other, WINDOW, look=muted)
+        self.assertEqual((page.in_call, page.mute, [n for n, _r in page.labels]), (True, callmute.MUTED, ["Ada Example"]))
+        self.assertEqual(meet.page(other, WINDOW, look=on).mute, callmute.UNMUTED)
+        self.assertFalse(meet.page(other, WINDOW, look=meet.Bar()).in_call)
+
+    def test_a_full_window_is_read_in_a_fraction_of_a_reading(self):
+        import time
+        frame = Frame(1936, 1048)
+        call_bar(frame, muted=True)
+        began = time.perf_counter()
+        self.assertEqual(look(frame), meet.Bar(True, callmute.MUTED))
+        self.assertLess(time.perf_counter() - began, 0.4)       # a reading every 0.5 s
+
+
 class BrowserCallTest(unittest.TestCase):
     def test_a_browser_is_a_call_program_only_once_seen_in_a_meet_call(self):
         mic = devices.Device("mic", "Headset", devices.INPUT, programs=(CHROME,))
@@ -190,7 +289,10 @@ class BrowserCallTest(unittest.TestCase):
         self.assertEqual(follow.look([recorded, headset], recorded.id, {"chrome"}), headset)
 
 
-def meet_reader(page, frame, title="Meet - Weekly planning - Google Chrome"):
+LEAVE, MIC_OFF = Element(BUTTON, "Esci dalla chiamata"), Element(BUTTON, "Attiva microfono")
+
+
+def meet_reader(elements, frame, title="Meet - Weekly planning - Google Chrome"):
     from scriba.app import teams
     reader = teams.Reader.__new__(teams.Reader)
     reader.names = True
@@ -198,10 +300,10 @@ def meet_reader(page, frame, title="Meet - Weekly planning - Google Chrome"):
     reader._user32.IsIconic.return_value = False
     reader._user32.GetDpiForWindow.return_value = 96
     reader._call_windows = lambda: [(321, "chrome")]
-    reader._meet_page = lambda _hwnd: page
     reader._window_text = lambda _hwnd: title
     reader._window, reader._policy = None, teams.CapturePolicy()
     reader._rect = lambda _hwnd: (100, 50, 100 + frame.width, 50 + frame.height)
+    reader._meet_elements = lambda hwnd: (list(elements), reader._rect(hwnd), 96)
     reader._uncovered = lambda _hwnd, _rect: True
     reader._capture = Mock(return_value=bytes(frame.pixels))
     return reader
@@ -211,24 +313,53 @@ class ReaderTest(unittest.TestCase):
     def test_a_meet_window_gives_names_speaker_title_and_mute(self):
         frame = Frame(620, 200)
         frame.outline(10, 20, 300, 185, 4)
-        page = meet.Page(True, callmute.MUTED, (("Ada Example", (122, 200, 210, 220)),
-                                                 ("Cora Example", (432, 200, 520, 220))))
-        reading = meet_reader(page, frame).read()
+        elements = [LEAVE, MIC_OFF, Element(TEXT, "Ada Example", "", (122, 200, 210, 220)),
+                    Element(TEXT, "Cora Example", "", (432, 200, 520, 220))]
+        reader = meet_reader(elements, frame)
+        reading = reader.read()
         self.assertEqual((reading.state, reading.active, reading.people), ("ready", ("Ada Example",), 2))
         self.assertEqual(reading.remote_names, ("Ada Example", "Cora Example"))
         self.assertEqual((reading.title, reading.browser, reading.mute), ("Weekly planning", "chrome", callmute.MUTED))
         self.assertIsNone(reading.border_sides)
+        self.assertEqual(reader._capture.call_count, 2)          # one frame: the window's and the screen's
 
     def test_a_meet_page_out_of_the_call_is_no_meeting(self):
-        reading = meet_reader(meet.Page(False, callmute.UNMUTED), Frame(10, 10)).read()
+        reading = meet_reader([Element(BUTTON, "Disattiva microfono")], Frame(10, 10)).read()
         self.assertEqual(reading.state, "no-meeting")
 
     def test_without_names_the_call_and_the_mute_are_still_read(self):
-        reader = meet_reader(meet.Page(True, callmute.MUTED), Frame(10, 10))
+        reader = meet_reader([LEAVE, MIC_OFF], Frame(10, 10))
         reader.names = False
         reading = reader.read()
         self.assertEqual((reading.state, reading.meeting, reading.browser, reading.mute),
                          ("present", True, "chrome", callmute.MUTED))
+        reader._capture.assert_not_called()
+
+    def test_a_page_in_another_language_is_read_by_its_look_with_one_capture(self):
+        frame = Frame(1200, 700)
+        call_bar(frame, muted=True)
+        frame.outline(10, 20, 300, 185, 4)
+        # made-up words no table knows; the label of who speaks inside the azure border
+        elements = [Element(BUTTON, "Zorvat"), Element(BUTTON, "Mikro plen"),
+                    Element(TEXT, "Ada Example", "", (122, 200, 210, 220))]
+        reader = meet_reader(elements, frame)
+        reading = reader.read()
+        self.assertEqual((reading.state, reading.mute, reading.active), ("ready", callmute.MUTED, ("Ada Example",)))
+        self.assertEqual(reader._capture.call_count, 2)
+        reader.names = False
+        reading = reader.read()
+        self.assertEqual((reading.state, reading.mute), ("present", callmute.MUTED))
+
+    def test_a_page_in_another_language_without_the_pill_is_no_meeting(self):
+        reader = meet_reader([Element(BUTTON, "Zorvat"), Element(TEXT, "Ada Example", "", (122, 200, 210, 220))],
+                             Frame(1200, 700))
+        self.assertEqual(reader.read().state, "no-meeting")
+        self.assertIsNotNone(reader._window)                     # its gate is kept for the next picture
+
+    def test_a_minimised_page_in_another_language_is_not_captured(self):
+        reader = meet_reader([Element(BUTTON, "Zorvat")], Frame(1200, 700))
+        reader._user32.IsIconic.return_value = True
+        self.assertEqual(reader.read().state, "no-meeting")
         reader._capture.assert_not_called()
 
 
