@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "package": "mingw-w64-ucrt-x86_64-gst-plugins-base",
+  "version": "1.28.10-1",
+  "base": "mingw-w64-gst-plugins-base",
+  "source_url": "https://repo.msys2.org/mingw/sources/mingw-w64-gst-plugins-base-1.28.10-1.src.tar.zst",
+  "source_archive_sha256": "099060a119766d7c4e0ebc6a3def380f600cb3302794173b43086109bd04bd65",
+  "source_signature_fingerprint": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+  "recipe_sha256": "7d26b307e76f903b9308b46426d91d0bdd0ad7a64a9fe9e38fd8cd694165c44a",
+  "binary_url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gst-plugins-base-1.28.10-1-any.pkg.tar.zst",
+  "binary_archive_sha256": "252480d6f427f8ab8029496f1361d3634d27f48aa3c6228a7ea9dc8f0ed48a1e",
+  "binary_signature_fingerprint": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+  "payloads": [
+    {
+      "source": "${url}/src/gst-plugins-base/gst-plugins-base-1.28.10.tar.xz",
+      "member": "mingw-w64-gst-plugins-base/gst-plugins-base-1.28.10.tar.xz",
+      "sha256": "b8794b37bf24ab961444a32e4584d80718ef46f6172b5894a1cff472703520ab",
+      "status": "verified"
+    },
+    {
+      "source": "${url}/src/gst-plugins-base/gst-plugins-base-1.28.10.tar.xz.asc",
+      "member": "mingw-w64-gst-plugins-base/gst-plugins-base-1.28.10.tar.xz.asc",
+      "sha256": "e52427cc560f5521e686dd5026a341d9f28f7a3e29ee3d6cb5d762db8fd64a48",
+      "status": "skipped"
+    }
+  ],
+  "files": [
+    {
+      "file": "COPYING",
+      "sha256": "ad2eec519ebd4b5df86ea84dff24ae3bfa2edea846a703b58902dd221ae375db",
+      "source_member": "mingw-w64-gst-plugins-base/gst-plugins-base-1.28.10.tar.xz!/gst-plugins-base-1.28.10/COPYING"
+    }
+  ]
+}

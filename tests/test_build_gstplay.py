@@ -49,6 +49,13 @@ class GstPlayBuildTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Unsupported'):
             build.source('9.99.99')
 
+    def test_the_release_that_carries_the_fix_has_its_pinned_source(self):
+        # MSYS2's signed recipe for mingw-w64-gst-plugins-bad 1.28.10-1 pins
+        # the same tarball; its gstplay.c already has the fix (checked on
+        # 2026-12-14: the patch applies only in reverse)
+        self.assertEqual(build.source('1.28.10')['sha256'],
+                         'd1f977b31a955f2e4056bf76e4140aedb6514dd4ac6cf827677053b6778b37ae')
+
     def test_pinned_patch_only_changes_gstplay(self):
         patch = (ROOT / 'build-aux/gstplay/gstplay-dispose.patch').read_text()
         self.assertEqual(patch.count('diff --git'), 1)
