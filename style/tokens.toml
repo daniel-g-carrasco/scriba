@@ -32,6 +32,7 @@ update_width = 480
 update_height = 580
 update_content = 440
 meter = 120             # a level meter's width beside a device's name (the Record page)
+progress = 320          # a bar with its step under it (the finishing, on the Record page): one width in every step
 
 [line]
 hair = 1                # the line under the system's title bar (Windows)

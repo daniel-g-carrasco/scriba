@@ -39,6 +39,8 @@ from .task import Cancelled, Failure, Progress, check, tell
 
 MODELS_DIR_VARIABLE = f"{ENV_PREFIX}_MODELS_DIR"
 PART_SUFFIX = ".part"
+SET_LOCK = ".community-download.lock"   # the voices' set's lock, shared by the CLI and the window (_set_lock)
+STOP_WAIT = 60.0            # seconds a transfer taken out may take to stop: one read of the network
 CHUNK = 1 << 20
 TIMEOUT = 30.0              # seconds a server may stay silent before the download counts as cut
 SPACE_MARGIN = 64 * 2**20   # left free on the disk past the model, so the download never fills it
@@ -152,6 +154,70 @@ def present(model: Model, where: str | os.PathLike | None = None) -> bool:
 def missing(models, where: str | os.PathLike | None = None) -> list[Model]:
     """Those of `models` that are not there, in their order."""
     return [model for model in models if not present(model, where)]
+
+
+def files_of(model: Model) -> tuple[str, str]:
+    """The names `model` takes in the models' folder: its file, and its part
+    while it downloads (download keeps it to go on from there)."""
+    return model.filename, model.filename + PART_SUFFIX
+
+
+def delete(where: str | os.PathLike, names, after: threading.Event | None = None) -> None:
+    """The files `names` of the models' folder `where` deleted, once `after`
+    is set (ModelDownloads.forget: no transfer of them writes any more).
+    Only plain files right in that folder, its path resolved: ValueError,
+    and nothing deleted, for a name with a folder in it, a link, a folder
+    or a path that leads elsewhere. TimeoutError when the transfer does not
+    stop. The one deletion in the folder: a model of the catalogue taken
+    out, a download of the user's, the files no model uses any more."""
+    folder = Path(where).resolve()
+    targets = []
+    for name in names:
+        path = folder / name
+        if (Path(name).name != name or name in ("", ".", "..") or path.is_symlink()
+                or (path.exists() and (not path.is_file() or path.resolve().parent != folder))):
+            raise ValueError(f"{name!r} is not a file of the models' folder {folder}")
+        targets.append(path)
+    if after is not None and not after.wait(STOP_WAIT):
+        raise TimeoutError(f"the download of {', '.join(names)} did not stop")
+    for path in targets:
+        path.unlink(missing_ok=True)
+
+
+def in_use(used=()) -> set[str]:
+    """The names in the models' folder this version of Scriba uses: the
+    catalogue's files and their parts (a download goes on from them), the
+    voices' set's marker and its lock, and `used` (the user's own models,
+    custom_models.names_in); compared as the system compares names."""
+    spec = community_set()
+    names = {name for model in CATALOGUE for name in files_of(model)} | {spec.marker, SET_LOCK} | set(used)
+    return {os.path.normcase(name) for name in names}
+
+
+def unused_files(where: str | os.PathLike, used=()) -> list[tuple[str, int]]:
+    """The files of the models' folder no model of this version uses (a
+    model of an older one, a part left behind, a lock of an older set),
+    with their bytes, by name: never one in_use, a folder or a link. Never
+    deleted by itself: the user is asked (gui/models_page.py). Touches the
+    disk: in a thread."""
+    keep = in_use(used)
+    try:
+        entries = list(os.scandir(where))
+    except FileNotFoundError:
+        return []
+    found = []
+    for entry in entries:
+        if os.path.normcase(entry.name) in keep or entry.is_symlink() or not entry.is_file(follow_symlinks=False):
+            continue
+        found.append((entry.name, entry.stat(follow_symlinks=False).st_size))
+    return sorted(found)
+
+
+def delete_unused(where: str | os.PathLike, names, used=()) -> None:
+    """Of `names` (unused_files, as the user was shown them), those still
+    unused now deleted (delete): a file a model took meanwhile stays."""
+    still = {name for name, _size in unused_files(where, used)}
+    delete(where, [name for name in names if name in still])
 
 
 def _hash_file(path: Path, digest, cancelled: threading.Event | None, progress: Progress | None = None,
@@ -351,7 +417,7 @@ def _set_lock(where, cancelled=None):
     import time
     where = Path(where)
     where.mkdir(parents=True, exist_ok=True)
-    with (where / ".community-download.lock").open("a+b") as lock:
+    with (where / SET_LOCK).open("a+b") as lock:
         lock.seek(0, 2)
         if not lock.tell():
             lock.write(b"0")

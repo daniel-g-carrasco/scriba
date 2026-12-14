@@ -1,6 +1,11 @@
 """Editable Teams name proposals from labelled speech and voice similarity."""
 from dataclasses import dataclass, replace
 
+# the program of the call the names were read in (app/teams.py: Teams' own
+# window, or a Meet tab in a browser), as a recording keeps it
+TEAMS, MEET = "teams", "meet"
+CALL_SOURCES = (TEAMS, MEET)
+
 MIN_PURITY = 0.70
 MIN_SECONDS = 8.0
 MIN_MARGIN = 0.10

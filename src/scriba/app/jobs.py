@@ -691,7 +691,7 @@ def run(request: Request, progress: Progress | None = None, cancelled: threading
 
         check(cancelled)
         progress.begin("write")
-        named_spans = tuple(dict.fromkeys(s for track in media.tracks for s in track.named_spans))
+        named_spans = media.named_spans
         meeting_title = (folder_state[1].title if folder_state is not None and folder_state[1].target
                          else suggest_meeting_title(media.meeting_title, named_spans, media.teams_peer,
                                                     request.my_name))

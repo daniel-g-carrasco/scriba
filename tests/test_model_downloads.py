@@ -10,7 +10,7 @@ import _setup  # noqa: F401 - adds the source checkout to sys.path
 
 from scriba.app import models
 from scriba.app.config import Config
-from scriba.app.model_downloads import ModelDownloads
+from scriba.app.model_downloads import DownloadState, ModelDownloads, Shown, shown
 from scriba.app.task import Cancelled, check
 
 
@@ -213,6 +213,14 @@ class DownloadTest(unittest.TestCase):
         self.assertEqual(self.backend.calls, [])
         self.assertEqual(self.downloads.state.phase, "paused")
 
+    def test_a_pause_from_a_previous_run_shows_what_its_parts_hold(self):
+        part = self.backend.models_dir / (models.WHISPER_TURBO.filename + models.PART_SUFFIX)
+        part.write_bytes(b"x" * 1000)
+        self.cfg.models_download_paused = True
+        self.downloads.start_required()
+        self.assertEqual((self.downloads.state.phase, self.downloads.state.done), ("paused", 1000))
+        self.assertGreater(shown(self.downloads.state, self.downloads.busy).fraction, 0)
+
     def test_resume_after_pause_reuses_the_queue(self):
         self.cfg.models_download_paused = True
         self.downloads.start_required()
@@ -353,3 +361,21 @@ class DownloadTest(unittest.TestCase):
         copy = Config.from_json(cfg.to_json())
         self.assertTrue(copy.models_download_paused)
         self.assertFalse(copy.keep_running)
+
+class ShownTest(unittest.TestCase):
+    """The bar of the models page (gui/models_page.py), without GTK."""
+
+    def test_ready_shows_no_empty_bar(self):
+        self.assertEqual(shown(DownloadState("ready", 0, 0), busy=False), Shown(False, 0.0, True))
+
+    def test_a_transfer_going_shows_its_point(self):
+        self.assertEqual(shown(DownloadState("downloading", 25, 100), busy=True), Shown(True, 0.25, False))
+        self.assertEqual(shown(DownloadState("connecting", 0, 0), busy=True), Shown(True, 0.0, False))
+
+    def test_paused_and_failed_keep_the_point_reached(self):
+        self.assertEqual(shown(DownloadState("paused", 40, 100), busy=False), Shown(True, 0.4, False))
+        self.assertEqual(shown(DownloadState("error", 75, 100, error="cut"), busy=False), Shown(True, 0.75, False))
+
+    def test_nothing_asked_yet_shows_nothing(self):
+        self.assertEqual(shown(DownloadState("idle"), busy=False), Shown(False, 0.0, False))
+

@@ -79,6 +79,16 @@ class Backend:
             return models.present(model, self.models_dir) and (self.models_dir / spec.marker).is_file()
         return models.present(model, self.models_dir)
 
+    def unused_files(self, items) -> list[tuple[str, int]]:
+        """The files of the folder of the models no model of this version
+        uses, with their bytes (models.unused_files); `items`, the user's
+        own models as the settings keep them. Touches the disk: in a thread."""
+        return models.unused_files(self.models_dir, custom_models.names_in(items, self.models_dir))
+
+    def delete_unused(self, items, names) -> None:
+        """Of `names` (unused_files), those still unused deleted (models.delete_unused)."""
+        models.delete_unused(self.models_dir, names, custom_models.names_in(items, self.models_dir))
+
     def download(self, model: models.Model, progress=None, cancelled: threading.Event | None = None) -> Path:
         result = models.download(model, self.models_dir, progress, cancelled)
         spec = models.community_set()

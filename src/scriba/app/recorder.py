@@ -418,6 +418,7 @@ class Recorder:
         self._window_shows_mute = False         # the call's window showed its microphone button at the last reading
         self._call_browser = ""                 # the browser of the last call seen ("chrome"); "": Teams
         self._call_browsers: set[str] = set()   # browsers seen in a Meet call: call programs from then on
+        self._call_source = ""                  # the program of the last call seen (naming.TEAMS, naming.MEET)
         self.teams_names = False                # enabled by the Windows preference before start
         self.call_stop_minutes = None     # set by the GUI on platforms with Teams observations
         self._call_end = callend.CallEnd()
@@ -532,7 +533,7 @@ class Recorder:
         named = self._named.snapshot(at)
         title, peer = self._teams_metadata()
         takes = [replace(take, named_spans=named, meeting_title=title, teams_people=self._teams_people, teams_peer=peer,
-                         loudest=self._watch.loudest.get(key, -math.inf))
+                         call_source=self._call_source, loudest=self._watch.loudest.get(key, -math.inf))
                  for key, take in self._takes.items()]
         try:
             silent_since = self._output_silence(at) if self._last_output_sound is not None else None
@@ -763,6 +764,7 @@ class Recorder:
                 self._teams_summary.interrupt()
             if reading.meeting or reading.state in ("ready", "minimized", "present"):
                 self._call_browser = reading.browser or ""
+                self._call_source = naming.MEET if reading.browser else naming.TEAMS
             seen = "present" if getattr(reading, "meeting", False) else reading.state
             if seen == "ended" and self._call_browser:
                 # a Meet tab out of sight is not the call ended (teams.follow
@@ -818,6 +820,7 @@ class Recorder:
                 take.meeting_title = title
                 take.teams_people = self._teams_people
                 take.teams_peer = peer
+                take.call_source = self._call_source
             self._save_locked("finishing:closing")
         self._state = "failed" if self._error and self._state == "failed" else "stopped"
 

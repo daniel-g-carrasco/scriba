@@ -10,12 +10,13 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, Gtk  # noqa: E402
 
-from scriba.app import custom_models, models  # noqa: E402
-from scriba.i18n import _  # noqa: E402
+from scriba.app import custom_models, meeting_folders, model_downloads, models  # noqa: E402
+from scriba.i18n import _, ngettext  # noqa: E402
 
 from .style_values import SPACE_L, SPACE_XS  # noqa: E402
 from .ui import escape, file_dialog_done, header_bar, report, run_in_thread  # noqa: E402
 
+NAMED_FILES = 4             # the files no longer used named in the question; more: how many more
 SITES = {"huggingface.co": "Hugging Face", "raw.githubusercontent.com": "GitHub"}
 
 
@@ -56,6 +57,11 @@ class ModelsPage(Adw.NavigationPage):
         group.add(status)
         self.progress = Gtk.ProgressBar(show_text=True)
         status.append(self.progress)
+        # the models ready: said, without a bar (model_downloads.shown)
+        self.ready = Gtk.Box(spacing=SPACE_XS, halign=Gtk.Align.CENTER, visible=False)
+        self.ready.append(Gtk.Image(icon_name="object-select-symbolic", css_classes=["success"]))
+        self.ready.append(Gtk.Label(label=_("Models Ready"), wrap=True))
+        status.append(self.ready)
         self.error = Gtk.Label(wrap=True, visible=False, css_classes=["error"])
         status.append(self.error)
         buttons = Gtk.Box(spacing=SPACE_L, halign=Gtk.Align.CENTER)
@@ -78,6 +84,10 @@ class ModelsPage(Adw.NavigationPage):
         self.precise_button = Gtk.Button(label=_("Download"), valign=Gtk.Align.CENTER)
         self.precise_button.connect("clicked", lambda *_: self.download_precise())
         row.add_suffix(self.precise_button)
+        self.precise_remove = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text=_("Remove…"),
+                                         valign=Gtk.Align.CENTER, css_classes=["flat"], visible=False)
+        self.precise_remove.connect("clicked", lambda *_: self._confirm_model_removal(models.WHISPER_LARGE))
+        row.add_suffix(self.precise_remove)
         optional.add(row)
         page.add(optional)
         self.custom_group = Adw.PreferencesGroup(title=escape(_("Your Whisper Models")), description=escape(_(
@@ -99,6 +109,17 @@ class ModelsPage(Adw.NavigationPage):
         self.add_online_row.connect("activated", lambda *_: self._ask_hugging_face())
         self.custom_group.add(self.add_online_row)
         page.add(self.custom_group)
+        # the files of the models' folder no model uses any more: offered, never deleted by themselves
+        self.unused_group = Adw.PreferencesGroup(visible=False)
+        self.unused_row = Adw.ActionRow(use_markup=False, title=_("Model Files No Longer Used"))
+        self.unused_row.add_prefix(Gtk.Image(icon_name="user-trash-symbolic"))
+        remove = Gtk.Button(label=_("Remove…"), valign=Gtk.Align.CENTER)
+        remove.connect("clicked", lambda *_: self._confirm_unused_removal())
+        self.unused_row.add_suffix(remove)
+        self.unused_group.add(self.unused_row)
+        page.add(self.unused_group)
+        self.unused: list[tuple[str, int]] = []
+        self._unused_token = None
         view.set_content(page)
         self.set_child(view)
         self._custom_token = None
@@ -124,23 +145,30 @@ class ModelsPage(Adw.NavigationPage):
             if state.model_key == model.key and self.downloads.busy:
                 status = progress_text(state)
             self.rows[model.key].set_subtitle(models.megabytes(model.size) + " · " + status)
+        shown = model_downloads.shown(state, self.downloads.busy)
         self.progress.set_text(progress_text(state))
-        self.progress.set_fraction(min(1.0, state.done / state.total) if state.total else 0)
-        self.progress.set_visible(self.downloads.busy or state.phase in ("paused", "error", "ready"))
+        self.progress.set_fraction(shown.fraction)
+        self.progress.set_visible(shown.bar)
+        self.ready.set_visible(shown.ready)
         self.error.set_label(state.error)
         self.error.set_visible(bool(state.error))
         self.cancel_button.set_visible(self.downloads.busy)
         self.cancel_button.set_sensitive(state.phase != "stopping")
         self.download_button.set_visible(not self.downloads.busy and state.phase in ("paused", "error", "idle"))
         self.download_button.set_label(_("Try Again") if state.phase == "error" else _("Resume"))
-        self.precise_button.set_visible(not self.backend.has(models.WHISPER_LARGE))
+        precise = self.backend.has(models.WHISPER_LARGE)
+        self.precise_button.set_visible(not precise)
+        self.precise_remove.set_visible(precise)
         self.precise_button.set_sensitive(models.WHISPER_LARGE.key not in queued)
         self.precise_button.set_label(_("Queued") if models.WHISPER_LARGE.key in queued else _("Download"))
         for custom in custom_models.entries(self.window.app.cfg.custom_models):
             self._show_custom_state(custom, state, queued)
         if state.phase != self._download_phase:
-            if state.phase in ("ready", "error", "paused", "idle") and self.custom_rows:
+            ended = state.phase in ("ready", "error", "paused", "idle")
+            if ended and self.custom_rows:
                 self._read_custom_states()      # a download has just ended: a file may be there now
+            if ended or not self._download_phase:
+                self._read_unused()             # the page opened, or a part has just become a model
             self._download_phase = state.phase
 
     def download(self):
@@ -151,6 +179,88 @@ class ModelsPage(Adw.NavigationPage):
 
     def download_precise(self):
         self.downloads.download(models.WHISPER_LARGE)
+
+    def _confirm_model_removal(self, model):
+        """An optional model of the catalogue (Precise) off the disk, asked
+        first: out of the queue (ModelDownloads.remove), then its file and its
+        part deleted in the folder of the models (models.delete)."""
+        dialog = Adw.AlertDialog(heading=_("Remove “{name}”?").format(name=models.purpose(model)), body=_(
+            "Its file is deleted ({size}). It can be downloaded again here; where it was the quality chosen, {fast} "
+            "takes its place.").format(size=models.megabytes(model.size), fast=_("Fast")))
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("remove", _("Remove"))
+        dialog.set_close_response("cancel")
+        dialog.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
+
+        def answered(_dialog, response):
+            if response != "remove":
+                return
+            stopped = self.downloads.remove(model)
+            self.window.settings_changed()
+            self.precise_remove.set_sensitive(False)
+            folder = self.backend.models_dir
+            run_in_thread(lambda: models.delete(folder, models.files_of(model), stopped), deleted)
+
+        def deleted(_result, error):
+            self.precise_remove.set_sensitive(True)
+            if error is not None:
+                report("deleting an optional model", error)
+                self.window.toast(_("The file could not be deleted: {error}").format(error=error))
+            self.refresh()
+            self.window.settings_changed()
+        dialog.connect("response", answered)
+        dialog.present(self.window)
+
+    # -- the files no model uses any more ---------------------------------------------
+
+    def _read_unused(self):
+        """The files of the models' folder no model uses any more, read in a
+        thread (the folder is on the disk): the row only when there are some."""
+        items = list(self.window.app.cfg.custom_models)
+        self._unused_token = token = object()
+
+        def done(found, error):
+            if token is not self._unused_token:
+                return
+            self._unused_token = None
+            if error is not None:
+                report("listing the model files no longer used", error)
+                found = []
+            self.unused = found
+            self.unused_group.set_visible(bool(found))
+            if found:
+                self.unused_row.set_subtitle(ngettext("{size} in {n} file", "{size} in {n} files", len(found)).format(
+                    size=models.megabytes(sum(size for _name, size in found)), n=len(found)))
+        run_in_thread(lambda: self.backend.unused_files(items), done)
+
+    def _confirm_unused_removal(self):
+        found = list(self.unused)
+        if not found:
+            return
+        dialog = Adw.AlertDialog(heading=_("Remove the Model Files No Longer Used?"), body=_(
+            "{size} in Scriba's folder of models that no model of this version uses: {names}. The models in use "
+            "are not touched.").format(size=models.megabytes(sum(size for _name, size in found)),
+                                        names=meeting_folders.names_said([name for name, _size in found], NAMED_FILES)))
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("remove", _("Remove"))
+        dialog.set_close_response("cancel")
+        dialog.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
+
+        def answered(_dialog, response):
+            if response != "remove":
+                return
+            items = list(self.window.app.cfg.custom_models)
+            self.unused_row.set_sensitive(False)
+            run_in_thread(lambda: self.backend.delete_unused(items, [name for name, _size in found]), deleted)
+
+        def deleted(_result, error):
+            self.unused_row.set_sensitive(True)
+            if error is not None:
+                report("deleting the model files no longer used", error)
+                self.window.toast(_("The file could not be deleted: {error}").format(error=error))
+            self._read_unused()
+        dialog.connect("response", answered)
+        dialog.present(self.window)
 
     # -- the user's own models ------------------------------------------------------
 
@@ -332,6 +442,7 @@ class ModelsPage(Adw.NavigationPage):
             self.window.app.save_config()
             self.window.settings_changed()
             self._show_custom()
+            self._read_unused()
             stopped = self.downloads.forget(custom.id)
             if custom.downloaded:
                 folder = self.backend.models_dir
@@ -341,6 +452,7 @@ class ModelsPage(Adw.NavigationPage):
             if error is not None:
                 report("deleting a custom whisper model", error)
                 self.window.toast(_("The file could not be deleted: {error}").format(error=error))
+            self._read_unused()
         dialog.connect("response", answered)
         dialog.present(self.window)
 

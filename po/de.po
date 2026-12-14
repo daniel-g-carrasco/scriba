@@ -2886,3 +2886,61 @@ msgstr "»{name}« kennt nur Englisch. Wählen Sie Englisch als Sprache oder ein
 #, python-brace-format
 msgid "“{name}” is not in Scriba's folder of models: its file was not deleted."
 msgstr "»{name}« liegt nicht im Modellordner von Scriba. Die Datei wurde nicht gelöscht."
+
+#: src/scriba/app/call_people.py
+msgid "Detected in the Teams call"
+msgstr "Im Teams-Anruf erkannt"
+
+#: src/scriba/app/call_people.py
+msgid "Detected in the Google Meet call"
+msgstr "Im Google-Meet-Anruf erkannt"
+
+#: src/scriba/app/call_people.py
+msgid "Detected in the call"
+msgstr "Im Anruf erkannt"
+
+#: src/scriba/app/call_people.py
+#, python-brace-format
+msgid "{n} person, you included"
+msgid_plural "{n} people, you included"
+msgstr[0] "{n} Person, Sie eingeschlossen"
+msgstr[1] "{n} Personen, Sie eingeschlossen"
+
+#: src/scriba/app/call_people.py
+#, python-brace-format
+msgid "The number is proposed in “{row}”; after the transcription the names are proposed for the voices."
+msgstr "Die Zahl wird unter »{row}« vorgeschlagen; nach der Transkription werden die Namen für die Stimmen vorgeschlagen."
+
+#: src/scriba/app/call_people.py
+#, python-brace-format
+msgid "The number is proposed in “{row}”."
+msgstr "Die Zahl wird unter »{row}« vorgeschlagen."
+
+#: src/scriba/app/call_people.py
+msgid "After the transcription the names are proposed for the voices."
+msgstr "Nach der Transkription werden die Namen für die Stimmen vorgeschlagen."
+
+#: src/scriba/gui/models_page.py
+msgid "Model Files No Longer Used"
+msgstr "Nicht mehr verwendete Modelldateien"
+
+#: src/scriba/gui/models_page.py
+#, python-brace-format
+msgid "Its file is deleted ({size}). It can be downloaded again here; where it was the quality chosen, {fast} takes its place."
+msgstr "Die Datei wird gelöscht ({size}). Sie kann hier erneut heruntergeladen werden; wo es die gewählte Qualität war, tritt {fast} an ihre Stelle."
+
+#: src/scriba/gui/models_page.py
+#, python-brace-format
+msgid "{size} in {n} file"
+msgid_plural "{size} in {n} files"
+msgstr[0] "{size} in {n} Datei"
+msgstr[1] "{size} in {n} Dateien"
+
+#: src/scriba/gui/models_page.py
+msgid "Remove the Model Files No Longer Used?"
+msgstr "Nicht mehr verwendete Modelldateien entfernen?"
+
+#: src/scriba/gui/models_page.py
+#, python-brace-format
+msgid "{size} in Scriba's folder of models that no model of this version uses: {names}. The models in use are not touched."
+msgstr "{size} im Modellordner von Scriba, die kein Modell dieser Version verwendet: {names}. Die verwendeten Modelle bleiben unberührt."

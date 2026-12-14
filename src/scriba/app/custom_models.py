@@ -320,9 +320,6 @@ def present(custom: Custom) -> bool:
         return False
 
 
-STOP_WAIT = 60.0                # seconds a transfer taken out may take to stop: one read of the network
-
-
 def managed_file(custom: Custom, folder: str | os.PathLike) -> Path:
     """The file Scriba downloaded for `custom`, worked out from its own
     folder of models and the model's identity (its id begins the name):
@@ -345,17 +342,27 @@ def managed_file(custom: Custom, folder: str | os.PathLike) -> Path:
 def delete_download(custom: Custom, folder: str | os.PathLike, after: threading.Event | None = None) -> None:
     """The file Scriba downloaded for `custom` into `folder` (its folder of
     models), and its part, deleted once `after` is set (ModelDownloads.forget:
-    no transfer of it writes any more). A file of the user's is never
-    touched: Unusable, and nothing deleted, when the file is not Scriba's
-    own in that folder (managed_file); a model of the user's own is left
-    alone. TimeoutError when the transfer does not stop."""
+    no transfer of it writes any more; models.delete). A file of the user's
+    is never touched: Unusable, and nothing deleted, when the file is not
+    Scriba's own in that folder (managed_file); a model of the user's own is
+    left alone. TimeoutError when the transfer does not stop."""
     if not custom.downloaded:
         return
-    target = managed_file(custom, folder)
-    if after is not None and not after.wait(STOP_WAIT):
-        raise TimeoutError(f"the download of {custom.name} did not stop")
-    target.unlink(missing_ok=True)
-    target.with_name(target.name + models.PART_SUFFIX).unlink(missing_ok=True)
+    managed_file(custom, folder)
+    models.delete(folder, models.files_of(custom.as_model()), after)
+
+
+def names_in(items, folder: str | os.PathLike) -> set[str]:
+    """The names the user's models (the settings' list) take in `folder`,
+    the models' folder: their files and their parts (models.in_use).
+    Touches the disk (the paths resolved): in a thread."""
+    folder = Path(folder).resolve()
+    names = set()
+    for custom in entries(items):
+        path = Path(custom.path)
+        if path.resolve().parent == folder:
+            names.update(models.files_of(custom.as_model()))
+    return names
 
 
 def look(custom: Custom) -> tuple[bool, str, bool]:

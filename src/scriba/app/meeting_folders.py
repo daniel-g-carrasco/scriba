@@ -19,19 +19,23 @@ STATE = ".scriba-meeting.json"
 NAMED_IN_TITLE = 3          # more others than this: the first two and how many more
 
 
+def names_said(names: list[str], limit: int = NAMED_IN_TITLE) -> str:
+    """The names in a sentence: "Ada Example, Cora Example and Ida Example";
+    more than `limit`: the first ones and how many more, in as many places,
+    "Ada Example, Cora Example and 3 others"; "" with nobody."""
+    if len(names) > limit:
+        return _("{names} and {count} others").format(names=", ".join(names[:limit - 1]),
+                                                      count=len(names) - limit + 1)
+    if len(names) > 1:
+        return _("{names} and {last}").format(names=", ".join(names[:-1]), last=names[-1])
+    return names[0] if names else ""
+
+
 def call_title(names: list[str]) -> str:
     """The title from the others in the call (core/naming.py,
     participants): "Call with Ada Example, Cora Example and 3 others";
     "" with nobody."""
-    if not names:
-        return ""
-    if len(names) > NAMED_IN_TITLE:
-        joined = _("{names} and {count} others").format(names=", ".join(names[:2]), count=len(names) - 2)
-    elif len(names) > 1:
-        joined = _("{names} and {last}").format(names=", ".join(names[:-1]), last=names[-1])
-    else:
-        joined = names[0]
-    return _("Call with {name}").format(name=joined)
+    return _("Call with {name}").format(name=names_said(names)) if names else ""
 
 
 @dataclass(frozen=True)

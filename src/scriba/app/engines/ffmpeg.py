@@ -31,7 +31,7 @@ from pathlib import Path
 from scriba import ENV_PREFIX
 from scriba.app import process
 from scriba.app.task import Failure, Progress, tell
-from scriba.core import callmute, loudness, spans, speech_languages
+from scriba.core import callmute, loudness, naming, spans, speech_languages
 from scriba.data import files
 from scriba.i18n import _
 
@@ -60,6 +60,10 @@ TRIM_ORIGINAL_TAG = "SCRIBA_TRIM_ORIGINAL"
 JOIN_ID_TAG = "SCRIBA_JOIN_ID"
 TEAMS_PEOPLE_TAG = "SCRIBA_TEAMS_PEOPLE"
 TEAMS_PEER_TAG = "SCRIBA_TEAMS_PEER"
+# the program of the call the people and the names were read in
+# (app/recorder.py): one of naming.CALL_SOURCES; a recording older than
+# the tag has none
+CALL_SOURCE_TAG = "SCRIBA_CALL_SOURCE"
 
 
 @dataclass(frozen=True)
@@ -89,6 +93,12 @@ class Media:
     trim_selection: tuple[float, float, float] | None = None
     trim_original: str = ""
     teams_peer: str = ""
+    call_source: str = ""   # naming.TEAMS or naming.MEET (CALL_SOURCE_TAG); "" when the file does not say
+
+    @property
+    def named_spans(self) -> tuple:
+        """The names read in the call with their times, of every track, each once."""
+        return tuple(dict.fromkeys(span for track in self.tracks for span in track.named_spans))
 
     @property
     def roles(self) -> tuple[Track, ...]:
@@ -199,13 +209,15 @@ def parse_probe(text: str) -> Media:
                 selection = start, end, total
         except ValueError:
             pass
+    source = tags.get(CALL_SOURCE_TAG, "")
     return Media(duration=duration, sound_tracks=len(tracks),
                  video=any(k == "video" and not p for k, p in kinds),
                  subtitle_tracks=sum(1 for k, _p in kinds if k == "subtitle"), tracks=tuple(tracks),
                  meeting_title=tags.get("SCRIBA_MEETING_TITLE", ""), suggested_cut=cut,
                  join_id=tags.get(JOIN_ID_TAG, ""), suggested_range=interval, teams_people=teams_people,
                  trimmed=trimmed, trim_selection=selection, trim_original=tags.get(TRIM_ORIGINAL_TAG, ""),
-                 call_mute_applied=tags.get(MUTE_APPLIED_TAG) == "1", teams_peer=tags.get(TEAMS_PEER_TAG, ""))
+                 call_mute_applied=tags.get(MUTE_APPLIED_TAG) == "1", teams_peer=tags.get(TEAMS_PEER_TAG, ""),
+                 call_source=source if source in naming.CALL_SOURCES else "")
 
 
 def probe(source: str | os.PathLike, cancelled: threading.Event | None = None) -> Media:

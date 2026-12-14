@@ -42,7 +42,7 @@ from scriba.core import devices as dev, levels, recording as rec  # noqa: E402
 from scriba.data.timing import clock  # noqa: E402
 from scriba.i18n import _  # noqa: E402
 
-from .style_values import ICON_RECORD, SIZE_METER, SPACE_L, SPACE_XL, SPACE_XS  # noqa: E402
+from .style_values import ICON_RECORD, SIZE_METER, SIZE_PROGRESS, SPACE_L, SPACE_XL, SPACE_XS  # noqa: E402
 from .trim_range import TrimRange  # noqa: E402
 from .ui import choose_folder, escape, open_path, recordings_folder, report, run_in_thread  # noqa: E402
 
@@ -421,10 +421,13 @@ class RecordPage(Adw.Bin):
                                    css_classes=["dim-label"]), "measure")
         states.set_visible_child_name("state")
         hero.append(states)
-        finishing_controls = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SPACE_XS, halign=Gtk.Align.CENTER)
-        self.finish_bar = Gtk.ProgressBar(hexpand=True)
-        self.finish_bar.set_size_request(240, -1)
-        self.finish_step = Gtk.Label(css_classes=["caption", "dim-label"])
+        # one width in every step (SIZE_PROGRESS): the column took its widest
+        # child's, and the bar went from 240 to 333 pixels with a step's longer
+        # words (14/12/2026); the clamp keeps the words inside it, wrapped
+        finishing_controls = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SPACE_XS,
+                                     width_request=SIZE_PROGRESS)
+        self.finish_bar = Gtk.ProgressBar()
+        self.finish_step = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, css_classes=["caption", "dim-label"])
         finishing_controls.append(self.finish_bar)
         finishing_controls.append(self.finish_step)
         self.skip_finish = Gtk.Button(label=_("Skip Finishing"), halign=Gtk.Align.CENTER)
@@ -453,7 +456,8 @@ class RecordPage(Adw.Bin):
         recording_buttons.append(self.stop_button)
         self.controls.add_named(idle_buttons, "idle")
         self.controls.add_named(recording_buttons, "recording")
-        self.controls.add_named(finishing_controls, "finishing")
+        self.controls.add_named(Adw.Clamp(maximum_size=SIZE_PROGRESS, tightening_threshold=SIZE_PROGRESS,
+                                          child=finishing_controls), "finishing")
         hero.append(self.controls)
         group.add(hero)
         page.add(group)

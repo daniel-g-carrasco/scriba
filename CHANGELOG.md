@@ -5,11 +5,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 are `0.x` while the app evolves. Stable Windows and Linux packages are
 available from GitHub Releases. Linux Flatpak builds and runtime checks use GNOME Platform 50. The app's metainfo carries a shorter description.
 
-## [0.1.20] - 2026-12-14
+## [0.1.21] - 2026-12-14
+
+### Added
+- Transcribe says what was read in the call (Teams or Google Meet): how many people, you included, and their names, already set in the count. After transcribing, the names are proposed for the voices.
+- The Models page can remove Precise, and model files no longer used by this version, after a confirmation.
 
 ### Fixed
 - A recording stopped during a long call can be completed again. “Complete” no longer fails with “ffmpeg could not be started” when many names were read from Teams, and the recording is no longer offered again at every start.
 - When a recording stopped while recording, its length is taken from its tracks, so a track from a device that went away is shortened instead of making the recording many hours long.
+- The Models page no longer shows an empty progress bar when the models are ready.
+- The progress bar while finishing a recording keeps the same width at every step.
 
 ## [0.1.19] - 2026-12-06
 

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "package": "mingw-w64-ucrt-x86_64-python-gobject",
+  "version": "3.58.2-1",
+  "base": "mingw-w64-pygobject",
+  "source_url": "https://repo.msys2.org/mingw/sources/mingw-w64-pygobject-3.58.2-1.src.tar.zst",
+  "source_archive_sha256": "ac189766af0e42648dfc5665d32b82461fbc109e03dc8a36d454b9411353ead4",
+  "source_signature_fingerprint": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57",
+  "recipe_sha256": "fc3c4d561665914d074fa6d6fa48fa6ef2ace7a12321fb63964c7b34e43059be",
+  "payloads": [
+    {
+      "source": "https://download.gnome.org/sources/pygobject/3.58/pygobject-3.58.2.tar.gz",
+      "member": "mingw-w64-pygobject/pygobject-3.58.2.tar.gz",
+      "sha256": "8247a76cf09b259e604d2d57320aecd5f4e904c20ce85604030f8678e3ea49e9",
+      "status": "verified"
+    }
+  ],
+  "files": [
+    {
+      "file": "COPYING",
+      "sha256": "f4cac31434b287b10a70b81c62cfa973d250417f8f248c4c1b5566d061ecfb2f",
+      "source_member": "mingw-w64-pygobject/pygobject-3.58.2.tar.gz!/pygobject-3.58.2/COPYING"
+    }
+  ],
+  "binary_url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-python-gobject-3.58.2-1-any.pkg.tar.zst",
+  "binary_archive_sha256": "afd25536937133764407f8891ba8a9a08177dff04ecd6d06444b24477ccc4971",
+  "binary_signature_fingerprint": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57"
+}

@@ -26,6 +26,24 @@ class DownloadState:
     error: str = ""
 
 
+@dataclass(frozen=True)
+class Shown:
+    """The queue as the models page shows it."""
+    bar: bool               # the bar, with the point reached
+    fraction: float
+    ready: bool             # everything asked for is here: said in words, without a bar
+
+
+def shown(state: DownloadState, busy: bool) -> Shown:
+    """The bar while a transfer goes, and when it stopped part of the way
+    (paused, failed) at the point it reached; none when the models are
+    ready (an empty bar said "Models Ready" until 14/12/2026: the total of
+    an empty queue is 0) nor before anything was asked."""
+    stopped = not busy and state.phase in ("paused", "error")
+    fraction = min(1.0, state.done / state.total) if state.total else 0.0
+    return Shown(busy or stopped, fraction if busy or stopped else 0.0, not busy and state.phase == "ready")
+
+
 class ModelDownloads:
     def __init__(self, backend, cfg, save, *, dispatch, required=None):
         self.backend, self.cfg, self.save = backend, cfg, save
@@ -54,6 +72,12 @@ class ModelDownloads:
     def busy(self):
         with self._lock:
             return self._thread is not None
+
+    @property
+    def optional(self):
+        """The catalogue's models the transcription can do without (Precise):
+        downloaded only when asked, removed when the user wants."""
+        return tuple(model for model in models.CATALOGUE if model not in self.required)
 
     @property
     def queued_keys(self):
@@ -141,6 +165,22 @@ class ModelDownloads:
                 self._start()
         return stopped
 
+    def remove(self, model):
+        """An optional model taken out (forget): out of the queue, its
+        transfer stopped, Fast chosen in its place where it was the quality
+        chosen; the event after which its files may go (models.delete, in a
+        thread). ValueError for a model the transcription needs."""
+        if model not in self.optional:
+            raise ValueError(f"{model.key} is needed")
+        chosen = next((name for name, whisper in models.WHISPER.items() if whisper == model), None)
+        fallback = chosen is not None and self.cfg.quality == chosen
+        if fallback:
+            self.cfg.quality = "turbo"
+        stopped = self.forget(model.key)
+        if fallback:
+            self.save()
+        return stopped
+
     def _start(self):
         if self._closed or self._thread is not None:
             return
@@ -148,7 +188,9 @@ class ModelDownloads:
             self._change(phase="ready", done=self._total, total=self._total, model_key="", error="")
             return
         if self.cfg.models_download_paused:
-            self._change(phase="paused", total=self._total, error="")
+            # the point reached: what the parts kept on the disk hold (a pause from a previous run)
+            self._change(phase="paused", done=self._base + sum(self._part_bytes(m) for m in self._queue),
+                         total=self._total, error="")
             return
         self._cancel = threading.Event()
         self._idle.clear()

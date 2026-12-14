@@ -173,7 +173,7 @@ class Journal:
                                         track.title if track and track.title else device, path, 0.0,
                                         muted=track.muted if track else (), named_spans=track.named_spans if track else (),
                                         meeting_title=media.meeting_title, teams_people=media.teams_people,
-                                        teams_peer=media.teams_peer))
+                                        teams_peer=media.teams_peer, call_source=media.call_source))
         return takes
 
     def verified_join(self, data):

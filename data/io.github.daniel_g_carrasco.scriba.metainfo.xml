@@ -50,9 +50,9 @@
   </requires>
 
   <releases>
-    <release version="0.1.20" date="2026-12-14" type="stable">
+    <release version="0.1.21" date="2026-12-14" type="stable">
       <description>
-        <p>A recording stopped during a long call can be completed again, without failing to start ffmpeg or being offered at every start.</p>
+        <p>A recording stopped during a long call can be completed again. Transcribe shows the people and names read in the call, the Models page can remove Precise and unused files, and the progress bars keep a steady width.</p>
       </description>
     </release>
     <release version="0.1.19" date="2026-12-06" type="stable">

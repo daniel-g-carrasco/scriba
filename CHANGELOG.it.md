@@ -1,10 +1,16 @@
 # Novità di Scriba
 
-## [0.1.20] - 2026-12-14
+## [0.1.21] - 2026-12-14
+
+### Aggiunte
+- Trascrivi dice cosa è stato letto nella call (Teams o Google Meet): quante persone, te compreso, e i loro nomi, già messi nel conteggio. Dopo la trascrizione i nomi vengono proposti alle voci.
+- Nella pagina Modelli si possono togliere Preciso e i file di modelli che questa versione non usa più, dopo una conferma.
 
 ### Correzioni
 - Una registrazione interrotta durante una call lunga si può di nuovo completare. «Completa» non fallisce più con «Non è stato possibile avviare ffmpeg» quando da Teams sono stati letti molti nomi, e la registrazione non viene più riproposta a ogni apertura.
 - Quando una registrazione si è interrotta mentre registrava, la sua durata si ricava dalle tracce: la traccia di un dispositivo sparito viene accorciata invece di rendere la registrazione lunga molte ore.
+- La pagina Modelli non mostra più una barra vuota quando i modelli sono pronti.
+- La barra della rifinitura della registrazione ha la stessa larghezza in tutti i passi.
 
 ## [0.1.19] - 2026-12-06
 

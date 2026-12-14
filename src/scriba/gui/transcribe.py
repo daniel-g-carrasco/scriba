@@ -29,7 +29,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from scriba import APP_NAME  # noqa: E402
-from scriba.app import cuts, jobs, meeting_folders  # noqa: E402
+from scriba.app import call_people, cuts, jobs, meeting_folders  # noqa: E402
 from scriba.app.task import Cancelled, Failure  # noqa: E402
 from scriba.core import estimate, speech_languages  # noqa: E402
 from scriba.data.timing import clock  # noqa: E402
@@ -247,6 +247,10 @@ class TranscribePage(Adw.Bin):
         group = Adw.PreferencesGroup(title=escape(_("People Speaking")), description=escape(_(
             "Count the people who can really be heard in the recording, you included: not everyone connected to "
             "the call.")))
+        # what the recording read in its call (app/call_people.py): said, the number proposed below
+        self.call_row = Adw.ActionRow(use_markup=False, subtitle_lines=0, visible=False)
+        self.call_row.add_prefix(Gtk.Image(icon_name="system-users-symbolic", css_classes=["accent"]))
+        group.add(self.call_row)
         self.voices_row = Adw.SwitchRow(use_markup=False, title=_("Tell the Voices Apart"),
                                         subtitle=_("Speaker 1, 2, 3…: the names are given afterwards"))
         self.voices_row.connect("notify::active", lambda r, _p: self._chose("speakers", r.get_active()))
@@ -331,11 +335,13 @@ class TranscribePage(Adw.Bin):
         if not self.automatic_row.get_active():
             self._chose("speaker_count", people)
 
+    def _call(self) -> call_people.Read | None:
+        """What the recording read in its call, the user's own name left out."""
+        return call_people.read(self.media, self.cfg.my_name) if self.media is not None else None
+
     def _speaker_count(self) -> int:
-        if self._speaker_count_override is not None:
-            return self._speaker_count_override
-        people = self.media.teams_people if self.media is not None else 0
-        return min(self.cfg.speaker_count or people, MAX_SPEAKERS)
+        return call_people.proposed_count(self._speaker_count_override, self._call(), self.cfg.speaker_count,
+                                          MAX_SPEAKERS)
 
     def _load_count(self) -> None:
         loading, self._loading = getattr(self, "_loading", False), True
@@ -344,8 +350,18 @@ class TranscribePage(Adw.Bin):
             self.automatic_row.set_active(count < 1)
             self.count_row.set_value(count or 2)
             self._show_count()
+            self._show_call()
         finally:
             self._loading = loading
+
+    def _show_call(self) -> None:
+        """The row of what the call read; hidden for any other file."""
+        found = self._call()
+        self.call_row.set_visible(found is not None)
+        if found is not None:
+            title, subtitle = call_people.said(found)
+            self.call_row.set_title(title)
+            self.call_row.set_subtitle(subtitle)
 
     def _show_count(self) -> None:
         """The number counts only when the voices are told apart, and is

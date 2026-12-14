@@ -18,7 +18,10 @@ page (top, middle, dark); the preferences' files of terms (one too long to
 fit whole, one missing; light and dark); the Result of a transcript largely
 doubtful, with its banner (light and dark); the user's own whisper models
 on the models page (normal and long: long names, one cut short, one not
-downloaded, a row open) and one of them chosen on Transcribe; the update window with this
+downloaded, a row open) and one of them chosen on Transcribe; Transcribe with the
+people read in the call (Teams, and Meet with many long names); the models
+ready, with Precise and files no model uses any more; the finishing after the
+stop in three steps (the bar of one width); the update window with this
 version's notes, offered, downloading, failed, waiting and portable (light
 and dark). Each window is opened, drawn, photographed and
 destroyed by the script, almost transparent while it is on the screen
@@ -44,7 +47,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 STATES = ("models", "models-downloading", "empty", "setup-video", "cards-testing", "cards-left-out", "working", "result", "result-long",
           "preferences", "dark", "record", "record-going", "record-warning", "record-long", "balance", "transcript",
           "terms", "result-doubtful", "update", "teams-result", "record-muted", "result-notes", "result-notes-open", "community",
-          "models-custom", "setup-custom")
+          "models-custom", "setup-custom", "setup-call", "models-ready", "record-finishing")
 GHOST = 0.02            # the window's opacity on the screen while it is drawn and photographed
 
 
@@ -379,6 +382,127 @@ class Shots:
         cfg.quality = cfg.custom_models[0]["id"]
         window = self.opened(app, tmp)
         self.photograph(window, "03c-trascrivi-modello-tuo")
+        window.destroy()
+
+    def setup_call(self):
+        """A recording of a call: what was read in it proposed in People
+        Speaking, in the normal case (Teams) and in the long one (Meet, many
+        people, long names, the user's own name left out)."""
+        import fake_engines
+
+        from scriba.app.config import Config
+        from scriba.app.engines import ffmpeg
+        normal = (("Anna Esempio", 30.0, 400.0), ("Marco Finto - Studio Inventato", 420.0, 700.0),
+                  ("Luca Prova", 710.0, 800.0))
+        long = tuple((f"{first} {last} - Società di Ingegneria Inventata S.r.l.", 10.0 * n, 10.0 * n + 300.0 - n)
+                     for n, (first, last) in enumerate((
+                         ("Annamaria", "Esempio-Inventati"), ("Pierfrancesco", "Della Prova"), ("Mariagrazia", "Finti"),
+                         ("Gianbattista", "Esempio"), ("Io", ""), ("Costanza", "Inventata Prova"),
+                         ("Massimiliano", "De Esempi"), ("Ludovica", "Finta"), ("Bartolomeo", "Provini"),
+                         ("Ottavia", "Esempi Inventati"), ("Leonardo", "Finto Esempio")), 1))
+        for name, people, source, named, me in (("03e-trascrivi-call", 4, "teams", normal, "Io"),
+                                               ("03f-trascrivi-call-lunga", 14, "meet", long, "Io")):
+            tracks = (ffmpeg.Track(0, "Microfono", "me"), ffmpeg.Track(1, "Uscita", "others", named_spans=named))
+            media = ffmpeg.Media(3725.0, 2, False, 0, tracks=tracks, teams_people=people, call_source=source)
+            cfg = Config(measured_device=fake_engines.CARD.name, speaker_count=2, my_name=me)
+            app, tmp = self.app({"media": media}, cfg)
+            window = self.opened(app, tmp, "2026-12-14 10-00-00 registrazione.mkv")
+            scroll = self.scroller(window.transcribe.setup_page)
+            row = window.transcribe.call_row
+            ok, bounds = row.compute_bounds(window.transcribe.setup_page)
+            if scroll is not None and ok:
+                adjustment = scroll.get_vadjustment()
+                adjustment.set_value(max(0.0, bounds.get_y() - 60))
+                self.settle(0.3)
+            print(f"{name}: {row.get_title()} | {row.get_subtitle()!r} | count {window.transcribe.count_row.get_value():.0f}")
+            self.photograph(window, name)
+            window.destroy()
+
+    def models_ready(self):
+        """Every model here, Precise too, and files no model of this version
+        uses (an older model, a part left behind): the page without a bar,
+        Precise with its Remove, the row of the files and its question."""
+        from scriba.app import models
+        app, tmp = self.app({"precise": True})
+        folder = app.backend.models_dir
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, size in (("ggml-large-v2-q5_0.bin", 3_200_000), ("ggml-medium-q5_0.bin.part", 1_400_000),
+                           ("community-1-r00.active.json", 64)):
+            with open(folder / name, "wb") as f:
+                f.truncate(size)
+        app.downloads.start_required()
+        self.spin(lambda: app.downloads.state.phase == "ready", 5)
+        window = self.window(app)
+        window.show_models()
+        self.settle(1.0)
+        page = window.models
+        self.spin(lambda: page.unused_group.get_visible(), 5)
+        self.settle(0.3)
+        print(f"models-ready: bar {page.progress.get_visible()}, ready {page.ready.get_visible()}, "
+              f"precise remove {page.precise_remove.get_visible()}, unused {page.unused_row.get_subtitle()!r}")
+        self.photograph(window, "01f-modelli-pronti")
+        scroll = self.scroller(page)
+        if scroll is not None:
+            adjustment = scroll.get_vadjustment()
+            adjustment.set_value(adjustment.get_upper())
+            self.settle(0.3)
+            self.photograph(window, "01g-modelli-pronti-fondo")
+        for ask, name in ((lambda: page._confirm_model_removal(models.WHISPER_LARGE), "01h-modelli-togli-precisa"),
+                          (page._confirm_unused_removal, "01i-modelli-file-non-usati-domanda")):
+            self.question(window, ask, name)
+        window.destroy()
+
+    def question(self, window, ask, name: str) -> None:
+        """The question `ask` puts (an Adw.AlertDialog), photographed in its
+        own window where the dialog has one (Windows: the main window is a
+        plain Gtk window), then closed unanswered."""
+        from gi.repository import Adw
+        asked = []
+        present = Adw.AlertDialog.present
+        Adw.AlertDialog.present = lambda dialog, parent: (asked.append(dialog), present(dialog, parent))
+        try:
+            ask()
+        finally:
+            Adw.AlertDialog.present = present
+        dialog = asked[0]
+        self.spin(lambda: dialog.get_root() is not None and dialog.get_root().get_mapped(), 5)
+        if dialog.get_root() is not window:
+            self.ghost(dialog.get_root())
+        self.settle(0.6)
+        self.photograph(dialog, name)
+        dialog.force_close()
+        self.settle(0.3)
+
+    def record_finishing(self):
+        """The finishing after the stop in three steps, short words, long
+        words and the trim's editor: the bar keeps one width."""
+        from scriba.app import recording
+        from scriba.gui.record import finishing_words
+        from scriba.gui.trim_range import TrimRange
+        window = self._record()
+        page = window.record
+        page.controls.set_visible_child_name("finishing")
+        page.state_label.set_label("Circa 1 minuto")
+        widths = []
+        for step, fraction, name in ((recording.CLOSING, 0.1, "19-rifinitura-passo-breve"),
+                                     (recording.CLEANING, 0.55, "19b-rifinitura-passo-lungo")):
+            page.finish_step.set_label(finishing_words(step))
+            page.finish_bar.set_fraction(fraction)
+            self.settle(0.4)
+            widths.append(page.finish_bar.get_width())
+            self.photograph(window, name)
+        page.skip_finish.set_visible(False)
+        page.trim_control = TrimRange(3725.0, (120.0, 3480.0), (120.0, 3480.0), editable=True)
+        page.choice_editor.append(page.trim_control)
+        page.choice_editor.set_visible(True)
+        page.choice_buttons.set_visible(True)
+        page.state_label.set_label(page._call_choice_title())
+        page.finish_step.set_label("Taglio automatico tra 00:58")
+        page.finish_bar.set_fraction(0.03)
+        self.settle(0.6)
+        widths.append(page.finish_bar.get_width())
+        self.photograph(window, "19c-rifinitura-taglio")
+        print(f"record-finishing: bar widths {widths}")
         window.destroy()
 
     def empty(self):
