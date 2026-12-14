@@ -13,6 +13,9 @@ SOURCE_SHA256 = {
     "1.28.2": "6467e3964828f4d7d08bfe1fbb4d76287a1c8fa76674e59e101a149c020fefd7",
     "1.28.8": "670d888bde8242579b0d8e91f60cf337aa7be20ca7c315ebfbdd6e5a9218d104",
     "1.28.9": "4a4e0b7bf84f868378c48f143a7ac3a98923b488a5b74f1a35ba46bc3c43f6b1",
+    # 1.28.10 carries the dispose fix itself (the patch applies only in
+    # reverse): tools/build_gstplay.py builds it as it is
+    "1.28.10": "d1f977b31a955f2e4056bf76e4140aedb6514dd4ac6cf827677053b6778b37ae",
 }
 PATCH_COMMIT = "b8b17c948de515f72e91552e1f8607d370e8ba84"
 PATCH_URL = f"https://github.com/GStreamer/gstreamer/commit/{PATCH_COMMIT}.patch"

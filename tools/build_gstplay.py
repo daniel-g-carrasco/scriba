@@ -18,22 +18,14 @@ import tempfile
 import urllib.request
 
 try:
-    from gstplay_receipt import read_receipt
+    from gstplay_receipt import SOURCE_SHA256, read_receipt
 except ModuleNotFoundError:
-    from tools.gstplay_receipt import read_receipt
+    from tools.gstplay_receipt import SOURCE_SHA256, read_receipt
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCH = ROOT / 'build-aux/gstplay/gstplay-dispose.patch'
 COMMIT = 'b8b17c948de515f72e91552e1f8607d370e8ba84'
-SOURCES = {
-    '1.28.2': '6467e3964828f4d7d08bfe1fbb4d76287a1c8fa76674e59e101a149c020fefd7',
-    '1.28.8': '670d888bde8242579b0d8e91f60cf337aa7be20ca7c315ebfbdd6e5a9218d104',
-    '1.28.9': '4a4e0b7bf84f868378c48f143a7ac3a98923b488a5b74f1a35ba46bc3c43f6b1',
-    # 1.28.10 carries the fix itself (the patch applies in reverse): built
-    # as it is, the same library in the same place for the rest of the chain
-    '1.28.10': 'd1f977b31a955f2e4056bf76e4140aedb6514dd4ac6cf827677053b6778b37ae',
-    '1.26.11': '110fb82795f0e569b1e27b12ab9699d35c7762e1ff4db95335d6ac8d1442af3d',
-}
+SOURCES = SOURCE_SHA256     # the pinned releases, in one place: tools/gstplay_receipt.py
 
 
 def sha256(path):
