@@ -48,6 +48,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from scriba.app import process
+from scriba.app.log import complain
 from scriba.app.engines import ffmpeg
 from scriba.app.task import Cancelled, Failure, check
 from scriba.core import callmute, devices, levels, loudness, spans
@@ -240,11 +241,39 @@ def mix_arguments(ffmpeg_path: str, takes: list[Take], measures: list[loudness.L
                    "-metadata", f"{ffmpeg.MUTE_APPLIED_TAG}=1", "-f", "ipod", "-y", dest]
 
 
+# A metadata value longer than this goes to ffmpeg in a file (`-/option
+# path`, FFmpeg 7.0 and later), not on the command line: Windows refuses a
+# command line over 32767 characters, and a long Teams call's names, copied
+# on every track, reached 101838 on 2026-12-04 (ffmpeg then never started).
+LONG_VALUE = 1000
+
+
+def spilled_arguments(argv: list[str], folder: Path) -> list[str]:
+    """`argv` with each `-metadata...` value longer than LONG_VALUE written
+    to a file of its own in `folder` and read by ffmpeg from there."""
+    out = []
+    values = iter(argv)
+    for arg in values:
+        if arg.startswith("-metadata"):
+            value = next(values)
+            if len(value) > LONG_VALUE:
+                path = folder / f"metadata-{len(out)}.txt"
+                path.write_text(value, encoding="utf-8")
+                out += ["-/" + arg[1:], os.fspath(path)]
+                continue
+            out += [arg, value]
+            continue
+        out.append(arg)
+    return out
+
+
 def _run(argv: list[str], what: str, cancelled: threading.Event | None, *, on_stdout=None) -> None:
-    try:
-        done = process.run(argv, cancelled=cancelled, on_stdout=on_stdout)
-    except OSError as e:
-        raise Failure(_("ffmpeg could not be started."), str(e)) from e
+    with tempfile.TemporaryDirectory(prefix="scriba-metadata-") as work:
+        try:
+            done = process.run(spilled_arguments(argv, Path(work)), cancelled=cancelled, on_stdout=on_stdout)
+        except OSError as e:
+            complain("starting ffmpeg", e)
+            raise Failure(_("ffmpeg could not be started."), str(e)) from e
     if done.returncode != 0:
         raise Failure(what, done.detail)
 
@@ -684,7 +713,9 @@ def _bounded_tracks(takes: list[Take], work: Path, elapsed: float, cancelled, no
         return takes
     bounded = []
     for n, take in enumerate(takes):
-        duration = ffmpeg.probe(take.path, cancelled).duration
+        # a FLAC not closed (Scriba stopped while recording) has 0 in its
+        # header: only decoding it says how long it is
+        duration = ffmpeg.probe(take.path, cancelled).duration or _length(take.path, cancelled)
         if duration > elapsed + CAPTURE_CLOCK_SLACK:
             dest = work / f"bounded-{n}.mka"
             _run([str(ffmpeg.need("ffmpeg")), "-nostdin", "-loglevel", "error", "-i", str(take.path),

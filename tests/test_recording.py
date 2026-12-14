@@ -28,6 +28,15 @@ def flac(path: Path, seconds: float, volume: float, frequency: int = 440) -> Pat
     return path
 
 
+def unclosed(path: Path) -> None:
+    """The FLAC's header as a recording stopped before closing leaves it:
+    STREAMINFO's total samples (the low 36 bits of its bytes 13-17) at 0."""
+    data = bytearray(path.read_bytes())
+    data[8 + 13] &= 0xF0
+    data[8 + 14:8 + 18] = bytes(4)
+    path.write_bytes(bytes(data))
+
+
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg")
 class FinishTest(unittest.TestCase):
     def setUp(self):
@@ -113,6 +122,31 @@ class FinishTest(unittest.TestCase):
         self.assertFalse(audio.read(clip.path).any())
         self.assertEqual(joined.read_bytes(), original)
         self.assertEqual(legacy.read_bytes(), old_bytes)
+
+    def test_a_long_call_names_reach_the_joined_file_and_its_excerpt_whatever_the_command_line_limit(self):
+        # 300 names on each of six tracks: on 2026-12-04 the like made a
+        # command line of 101838 characters, which Windows refuses
+        named = tuple((f"Persona {n % 7}", n * 0.01, n * 0.01 + 0.005) for n in range(300))
+        takes = [Take(f"t{n}", "me" if n % 2 else "others", f"Device {n}",
+                      flac(self.folder / f"t{n}.flac", 3, 0.2, 300 + 50 * n), named_spans=named,
+                      muted=((0.5, 1.0),) if n % 2 else ())
+                 for n in range(6)]
+        line = subprocess.list2cmdline(recording.join_arguments("ffmpeg", takes, "x.mka"))
+        self.assertGreater(len(line), 32767)
+        joined = recording.join(takes, self.folder, "long")
+        self.assertEqual([track.named_spans for track in ffmpeg.probe(joined).roles],
+                         [ffmpeg.probe(joined).roles[0].named_spans] * 6)
+        self.assertEqual(len(ffmpeg.probe(joined).roles[0].named_spans), 300)
+        excerpt = recording.copy_excerpt(joined, 1.0, 2.0)
+        self.assertEqual(len(ffmpeg.probe(excerpt).roles[0].named_spans), 100)
+
+    def test_long_metadata_values_go_to_files_and_short_ones_stay_on_the_line(self):
+        argv = ["ffmpeg", "-i", "a.flac", "-metadata", "SHORT=1", "-metadata:s:a:0", "LONG=" + "x" * 2000, "out.mka"]
+        spilled = recording.spilled_arguments(argv, self.folder)
+        self.assertEqual(spilled[:5], ["ffmpeg", "-i", "a.flac", "-metadata", "SHORT=1"])
+        self.assertEqual(spilled[5], "-/metadata:s:a:0")
+        self.assertEqual(Path(spilled[6]).read_text(encoding="utf-8"), "LONG=" + "x" * 2000)
+        self.assertEqual(spilled[7:], ["out.mka"])
 
     def test_the_tracks_go_into_one_file_with_their_roles_and_the_silent_output_is_left_out(self):
         takes = self.takes()
@@ -200,6 +234,28 @@ class FinishTest(unittest.TestCase):
         self.assertAlmostEqual(ffmpeg.probe(done.together).duration, 3, delta=0.15)
         self.assertTrue(any(n == 2 and reached > 0 for n, _, reached, _ in progress))
         self.assertTrue(any(n == 0 and reached > 0 for n, _, reached, _ in progress))
+
+    def test_an_overlong_track_never_closed_is_bounded_too(self):
+        # Scriba stopped while recording: the FLAC's header still says 0
+        # samples, and only decoding it says it lasts 30 s
+        takes = self.takes()[:2]
+        out = takes[1].path
+        flac(out, 30, 0.3)
+        unclosed(out)
+        self.assertEqual(ffmpeg.probe(out).duration, 0.0)
+        done = recording.finish(takes, self.folder, "r", elapsed=3)
+        self.assertAlmostEqual(ffmpeg.probe(done.recording).duration, 3, delta=0.15)
+        self.assertAlmostEqual(ffmpeg.probe(done.together).duration, 3, delta=0.15)
+
+    def test_a_stopped_recording_lasts_as_its_tracks_open_at_the_end_not_one_that_went_away(self):
+        from scriba.app import recovery
+        takes = self.takes()[:2]
+        flac(takes[1].path, 30, 0.3)
+        unclosed(takes[1].path)
+        takes[1].ended = 1.0
+        self.assertAlmostEqual(recovery.recorded_length(takes), 3, delta=0.05)
+        takes[0].ended = 1.0
+        self.assertAlmostEqual(recovery.recorded_length(takes), 30, delta=0.05)
 
     def test_when_joining_fails_every_track_stays_and_the_reason_is_said(self):
         takes = self.takes()

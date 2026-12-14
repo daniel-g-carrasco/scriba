@@ -1,5 +1,11 @@
 # Novità di Scriba
 
+## [0.1.20] - 2026-12-14
+
+### Correzioni
+- Una registrazione interrotta durante una call lunga si può di nuovo completare. «Completa» non fallisce più con «Non è stato possibile avviare ffmpeg» quando da Teams sono stati letti molti nomi, e la registrazione non viene più riproposta a ogni apertura.
+- Quando una registrazione si è interrotta mentre registrava, la sua durata si ricava dalle tracce: la traccia di un dispositivo sparito viene accorciata invece di rendere la registrazione lunga molte ore.
+
 ## [0.1.19] - 2026-12-06
 
 ### Modifiche

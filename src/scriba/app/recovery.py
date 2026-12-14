@@ -297,6 +297,17 @@ def pending(root: Path) -> list[Journal]:
     return sorted(out, key=lambda item: (item.when, item.stem))
 
 
+def recorded_length(takes, cancelled=None) -> float:
+    """How long a recording that stopped without saying it lasted: the
+    longest of its tracks still open at the end (each track starts at the
+    recording's start). A track whose device went away is left out: on
+    2026-12-04 one closed after 10 s decoded as 99555 s, and taken as the
+    length it would have made the recording 27 hours long. 0.0 when no
+    track is left to tell."""
+    open_takes = [take for take in takes if take.ended is None] or list(takes)
+    return max((ffmpeg.decoded_seconds(take.path, cancelled=cancelled) for take in open_takes), default=0.0)
+
+
 @contextmanager
 def _finishing_folder(journal, takes=None, elapsed=0.0):
     """Lock by directory during work and by parent while the address changes."""
@@ -356,6 +367,8 @@ def resume(journal, cancelled=None, progress=None, *, fraction=None, choose=None
             raise Failure(_("The saved recording could not be read."), str(journal.path))
         takes = [take for take in saved if take.path.is_file() and take.path.stat().st_size > 4]
         elapsed = data.get("elapsed", 0.0) if data["phase"] != "recording" else 0.0
+        if elapsed <= 0:
+            elapsed = recorded_length(takes, cancelled)
         if joined is not None and (data.get("call_range") or data.get("excerpt")):
             takes = saved
         elif joined is not None and len(takes) != len(data.get("takes", ())):
