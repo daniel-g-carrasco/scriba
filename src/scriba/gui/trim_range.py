@@ -2,131 +2,133 @@
 
 from __future__ import annotations
 
+import threading
+
 import gi
 
 gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gdk, Gtk  # noqa: E402
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
+from scriba.app import waveform  # noqa: E402
 from scriba.core.recording import cut_seconds  # noqa: E402
 from scriba.core.trim_range import Selection  # noqa: E402
+from scriba.core.waveform import display_peaks  # noqa: E402
 from scriba.data.timing import clock  # noqa: E402
 from scriba.i18n import _  # noqa: E402
 
-from .style_values import SPACE_XS  # noqa: E402
+from .playback import StreamPlayback, prepare_audio  # noqa: E402
+from .style_values import LINE_HAIR, SPACE_XS, SPACE_XXL, SPACE_XXXL, SPACE_XXS  # noqa: E402
+from .ui import report, run_in_thread  # noqa: E402
+from .waveform_view import EDGES, Waveform  # noqa: E402
 
-EDGES = ("start", "end")
-PAD = 24
+CURSOR_UPDATE_MS = 40
+
+
+def choose_trim(window, duration, interval, call, apply, *, source=None, offer_whole=False):
+    dialog = Adw.AlertDialog(heading=_("Trim the Recording"))
+    control = TrimRange(duration, interval, call, editable=True, source=source)
+    dialog.set_extra_child(control)
+    dialog.add_response("cancel", _("Cancel"))
+    if offer_whole:
+        dialog.add_response("whole", _("Keep All"))
+    dialog.add_response("trim", _("Trim"))
+    dialog.set_close_response("cancel")
+    dialog.set_response_appearance("trim", Adw.ResponseAppearance.SUGGESTED)
+
+    def choose(_dialog, response):
+        if response == "whole":
+            apply((0, duration))
+        elif response == "trim":
+            if control.read_entries():
+                apply(control.selection.interval)
+            else:
+                window.toast(_("Choose an interval inside the recording."))
+
+    dialog.connect("response", choose)
+    dialog.present(window)
 
 
 class TrimRange(Gtk.Box):
-    def __init__(self, duration, interval, call=None, *, editable=False, changed=None):
+    def __init__(self, duration, interval, call=None, *, editable=False, source=None, muted=False):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=SPACE_XS, hexpand=True)
         self.selection = Selection(duration, *interval)
-        self.call, self.editable, self.changed = call, editable, changed
-        self._drag_edge = None
-        self._width = 0
-        self.area = Gtk.DrawingArea(content_width=240, content_height=64, hexpand=True)
-        self.area.connect("resize", self._resized)
-        overlay = Gtk.Overlay(child=self.area, hexpand=True)
-        self.fixed = Gtk.Fixed(hexpand=True, vexpand=True)
-        overlay.add_overlay(self.fixed)
-        self.append(overlay)
-        self.background = self._element("trim-track", 6)
-        self.kept = self._element("trim-kept", 6)
-        self.call_marks = [self._element("trim-call", 6) for _ in call] if call else []
-        self.labels = {}
-        self.handles = {}
-        self.entries = {}
-        inputs = Gtk.Box(spacing=SPACE_XS, halign=Gtk.Align.CENTER)
-        for edge, name in zip(EDGES, (_("Selection Start"), _("Selection End")), strict=True):
-            label = self.labels[edge] = Gtk.Label(css_classes=["numeric", "caption"], width_chars=7)
-            label.set_size_request(56, -1)
-            self.fixed.put(label, 0, 0)
-            if editable:
-                knob = self.handles[edge] = Gtk.Button(css_classes=["trim-handle"], tooltip_text=name)
-                knob.update_property([Gtk.AccessibleProperty.LABEL], [name])
-                key = Gtk.EventControllerKey()
-                key.connect("key-pressed", lambda _c, value, _code, state, which=edge:
-                            self.key(which, value, state))
-                knob.add_controller(key)
-                self.fixed.put(knob, 0, 0)
-                entry = self.entries[edge] = Gtk.Entry(width_chars=7, max_width_chars=9, tooltip_text=name)
-                entry.update_property([Gtk.AccessibleProperty.LABEL], [name])
-                entry.connect("activate", lambda *_: self.read_entries())
-                inputs.append(entry)
+        self.editable, self.source, self.muted = editable, source, muted
+        self._session = None
+        self._source_info = None
+        self._player = None
+        self._request = None
+        self._timer = None
+        self._playing = False
+        self._preparing = False
+        self._waveform_ready = False
+        names = {"start": _("Selection Start"), "end": _("Selection End"), "cursor": _("Playback Position")}
+        self.waveform = Waveform(
+            duration, interval, call or (), editable=editable, seek=self.seek if source is not None else None,
+            move=self._move, labels=names, format_time=clock, project_peaks=display_peaks, height=3 * SPACE_XXXL,
+            handle_size=SPACE_XXL, stroke=LINE_HAIR, column_step=SPACE_XXS,
+        )
+        self.append(self.waveform)
         self.summary = Gtk.Label(css_classes=["caption", "dim-label"], wrap=True)
         self.append(self.summary)
+        self.status = Gtk.Label(css_classes=["caption", "dim-label"], wrap=True, visible=False)
+        self.append(self.status)
+        if source is not None:
+            actions = Gtk.Box(spacing=SPACE_XS, halign=Gtk.Align.CENTER)
+            self.play_button = Gtk.Button()
+            self.play_button.connect("clicked", self._toggle_play)
+            actions.append(self.play_button)
+            self.time = Gtk.Label(css_classes=["numeric"], label=clock(0))
+            actions.append(self.time)
+            self.append(actions)
+            self._play_label()
+            self.connect("map", self._open)
+            self.connect("unmap", self._close)
+
+        self.entries = {}
         if editable:
-            self.append(inputs)
-            drag = Gtk.GestureDrag()
-            drag.set_button(1)
-            drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-            drag.connect("drag-begin", self._begin)
-            drag.connect("drag-update", self._drag)
-            drag.connect("drag-end", lambda *_: setattr(self, "_drag_edge", None))
-            overlay.add_controller(drag)
+            self._inputs(names)
         self._display()
 
-    def _element(self, css, height):
-        widget = Gtk.Box(css_classes=[css], can_target=False)
-        widget.set_size_request(1, height)
-        self.fixed.put(widget, 0, 0)
-        return widget
-
-    def _resized(self, _area, width, _height):
-        self._width = width
-        self._layout()
-
-    def _layout(self):
-        length = max(1, self._width - 2 * PAD)
-        self.background.set_size_request(length, 6)
-        self.fixed.move(self.background, PAD, 28)
-        first, last = (self.selection.position(edge, length) + PAD for edge in EDGES)
-        self.kept.set_size_request(max(1, round(last - first)), 6)
-        self.fixed.move(self.kept, first, 28)
-        for mark, seconds in zip(self.call_marks, self.call or (), strict=True):
-            self.fixed.move(mark, PAD + seconds * length / max(1e-6, self.selection.duration), 36)
-        for edge, position, y in zip(EDGES, (first, last), (3, 44), strict=True):
-            self.fixed.move(self.labels[edge], max(0, min(position - 28, self._width - 56)), y)
-            if edge in self.handles:
-                self.fixed.move(self.handles[edge], position - 9, 22)
+    def _inputs(self, names):
+        shortcuts = Gtk.ShortcutController(scope=Gtk.ShortcutScope.MANAGED)
+        self.add_controller(shortcuts)
+        inputs = Gtk.Box(spacing=SPACE_XS, halign=Gtk.Align.CENTER)
+        for edge, label, key in zip(EDGES, (_("Set Start"), _("Set End")), (Gdk.KEY_1, Gdk.KEY_2), strict=True):
+            group = Gtk.Box(css_classes=["linked"])
+            entry = self.entries[edge] = Gtk.Entry(width_chars=7, max_width_chars=9, tooltip_text=names[edge])
+            entry.update_property([Gtk.AccessibleProperty.LABEL], [names[edge]])
+            entry.connect("activate", lambda *_: self.read_entries())
+            group.append(entry)
+            if self.source is not None:
+                trigger = Gtk.KeyvalTrigger.new(key, Gdk.ModifierType.CONTROL_MASK)
+                button = Gtk.Button(label=label)
+                button.set_tooltip_text(f"{label} ({trigger.to_label(Gdk.Display.get_default())})")
+                button.connect("clicked", self._mark, edge)
+                shortcuts.add_shortcut(Gtk.Shortcut.new(
+                    trigger, Gtk.CallbackAction.new(lambda _widget, _args, target=edge: self._mark(None, target)),
+                ))
+                group.append(button)
+            inputs.append(group)
+        self.append(inputs)
 
     def _display(self):
         start, end = self.selection.interval
-        for edge, point in zip(EDGES, (start, end), strict=True):
-            label = clock(point)
-            self.labels[edge].set_text(label)
-            if edge in self.entries:
-                self.entries[edge].set_text(label)
-                self.entries[edge].remove_css_class("error")
+        self.waveform.set_interval((start, end))
+        for edge, entry in self.entries.items():
+            entry.set_text(clock(getattr(self.selection, edge)))
+            entry.remove_css_class("error")
         self.summary.set_text(_("Keep {kept} of {total}").format(kept=clock(end - start),
                                                                total=clock(self.selection.duration)))
-        self._layout()
 
-    def _updated(self):
+    def _move(self, edge, seconds):
+        self.selection.move(edge, round(seconds, 3))
         self._display()
-        if self.changed is not None:
-            self.changed(self.selection.interval)
 
-    def _begin(self, _gesture, x, _y):
-        length = max(1, self._width - 2 * PAD)
-        self._drag_x = x
-        self._drag_edge = min(EDGES, key=lambda edge: abs(x - PAD - self.selection.position(edge, length)))
-        self.handles[self._drag_edge].grab_focus()
-
-    def _drag(self, _gesture, offset, _dy):
-        if self._drag_edge:
-            point = (self._drag_x + offset - PAD) * self.selection.duration / max(1, self._width - 2 * PAD)
-            self.selection.move(self._drag_edge, round(point))
-            self._updated()
-
-    def key(self, edge, value, state):
-        if value not in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Up, Gdk.KEY_Down):
-            return False
-        delta = 10 if state & Gdk.ModifierType.SHIFT_MASK else 1
-        self.selection.step(edge, -delta if value in (Gdk.KEY_Left, Gdk.KEY_Down) else delta)
-        self._updated()
+    def _mark(self, _button, edge):
+        if self.read_entries():
+            self._move(edge, self.waveform.position)
         return True
 
     def read_entries(self) -> bool:
@@ -146,5 +148,169 @@ class TrimRange(Gtk.Box):
                 entry.add_css_class("error")
             return False
         self.selection.start, self.selection.end = start, end
-        self._updated()
+        self._display()
         return True
+
+    def _message(self, text):
+        self.status.set_text(text)
+        self.status.set_visible(bool(text))
+
+    def _open(self, _widget):
+        session = self._session = threading.Event()
+        if self._source_info is not None:
+            if not self._waveform_ready:
+                self._load_waveform(session)
+            return
+
+        def loaded(info, error):
+            if session is not self._session:
+                return
+            if error is not None:
+                self._waveform_error(error)
+                return
+            self._source_info = info
+            self._load_waveform(session)
+
+        self._message(_("Loading waveform…"))
+        run_in_thread(lambda: waveform.source_info(self.source, session), loaded)
+
+    def _load_waveform(self, session):
+        self._message(_("Loading waveform…"))
+        source = self._source_info
+
+        def done(peaks, error):
+            if session is not self._session:
+                return
+            if error is not None:
+                self._waveform_error(error)
+            else:
+                self.waveform.set_peaks(peaks)
+                self._waveform_ready = True
+                if self.status.get_text() == _("Loading waveform…"):
+                    self._message("")
+
+        run_in_thread(lambda: waveform.envelope(source, self.selection.duration, session), done)
+
+    def _waveform_error(self, error):
+        report("reading waveform", error)
+        self._message(_("The waveform could not be loaded."))
+
+    def _close(self, _widget):
+        self._session.set()
+        self._session = None
+        self._stop_player()
+
+    def _stop_player(self):
+        if self._request is not None:
+            self._request.set()
+            self._request = None
+        if self._player is not None:
+            player, self._player = self._player, None
+            player.close()
+            self._discard_stream(player.stream)
+        self._clear_timer()
+        self._playing = self._preparing = False
+        self._play_label()
+
+    def _clear_timer(self):
+        if self._timer is not None:
+            GLib.source_remove(self._timer)
+            self._timer = None
+
+    @staticmethod
+    def _discard_stream(stream):
+        run_in_thread(stream.close, lambda _result, error: error and report("closing trim audio", error))
+
+    def seek(self, time):
+        self._position(time)
+        restart = self._playing or self._preparing
+        if self._player is not None or self._request is not None:
+            self._stop_player()
+        if restart and self.waveform.position < self.selection.duration:
+            self._start_stream()
+
+    def _position(self, time):
+        self.waveform.set_position(time)
+        self.time.set_text(clock(self.waveform.position))
+
+    def _play_label(self):
+        label = _("Pause") if self._playing else _("Play")
+        if self._preparing:
+            label = _("Preparing audio…")
+            self.play_button.set_child(Gtk.Spinner(spinning=True))
+        else:
+            icon = "media-playback-pause-symbolic" if self._playing else "media-playback-start-symbolic"
+            self.play_button.set_icon_name(icon)
+        self.play_button.set_tooltip_text(label)
+        self.play_button.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        self.play_button.set_sensitive(not self._preparing)
+
+    def _toggle_play(self, _button):
+        if self._playing:
+            self._player.pause()
+            self._position(self._player.position())
+            self._clear_timer()
+            self._playing = False
+            self._play_label()
+        elif self._player is not None:
+            self._play()
+        else:
+            if self.waveform.position >= self.selection.duration:
+                self._position(0)
+            self._start_stream()
+
+    def _start_stream(self):
+        start = self.waveform.position
+        source = self._source_info or self.source
+        request = self._request = threading.Event()
+        self._preparing = True
+        self._play_label()
+
+        def work():
+            prepare_audio()
+            return waveform.listening_stream(source, start, self.selection.duration, request)
+
+        def done(stream, error):
+            if request is not self._request:
+                if stream is not None:
+                    self._discard_stream(stream)
+                return
+            self._request = None
+            if error is not None:
+                self._finished(error)
+                return
+            try:
+                self._player = StreamPlayback(stream, self.muted, self._finished)
+            except Exception as failure:  # no pipeline owns the decoder if construction fails
+                self._discard_stream(stream)
+                self._finished(failure)
+                return
+            self._play()
+
+        run_in_thread(work, done)
+
+    def _play(self):
+        try:
+            self._player.play()
+        except RuntimeError as error:
+            self._finished(error)
+            return
+        self._playing = True
+        self._timer = GLib.timeout_add(CURSOR_UPDATE_MS, self._tick)
+        self._play_label()
+
+    def _tick(self):
+        if self._player.started():
+            self._position(self._player.position())
+            if self._preparing:
+                self._preparing = False
+                self._play_label()
+        return GLib.SOURCE_CONTINUE
+
+    def _finished(self, error):
+        self._stop_player()
+        if error is None:
+            self._position(self.selection.duration)
+        else:
+            report("playing trim audio", RuntimeError(error) if isinstance(error, str) else error)
+            self._message(_("The audio could not be played."))

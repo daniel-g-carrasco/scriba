@@ -1092,10 +1092,6 @@ msgstr "Ausgabeordner auswählen"
 msgid "Transcribe"
 msgstr "Transkribieren"
 
-#: src/scriba/gui/transcribe.py src/scriba/gui/window.py
-msgid "A transcription is in progress: cancel it first."
-msgstr "Eine Transkription läuft bereits. Brechen Sie sie zuerst ab."
-
 #: src/scriba/gui/transcribe.py
 #, python-brace-format
 msgid "“{name}” is not a file that can be transcribed."
@@ -1772,9 +1768,6 @@ msgstr "Aufnahme wird abgeschlossen und Dateien werden gespeichert"
 msgid "The recording will be stopped and saved."
 msgstr "Die Aufnahme wird beendet und gespeichert."
 
-msgid "The transcription in progress will be cancelled."
-msgstr "Die laufende Transkription wird abgebrochen."
-
 msgid "Quit Scriba?"
 msgstr "Scriba beenden?"
 
@@ -2378,9 +2371,6 @@ msgstr "Die gespeicherte Aufnahme konnte nicht gelesen werden."
 msgid "Recovered tracks from their filenames and tags. Device changes and intervals without tags could not be restored."
 msgstr "Die Spuren wurden anhand ihrer Dateinamen und Metadaten wiederhergestellt. Gerätewechsel und Abschnitte ohne Metadaten konnten nicht wiederhergestellt werden."
 
-msgid "Finish the recording from {date} at {time}?"
-msgstr "Aufnahme vom {date} um {time} abschließen?"
-
 msgid "Some track details may be missing."
 msgstr "Einige Angaben zu den Spuren fehlen möglicherweise."
 
@@ -2944,3 +2934,128 @@ msgstr "Nicht mehr verwendete Modelldateien entfernen?"
 #, python-brace-format
 msgid "{size} in Scriba's folder of models that no model of this version uses: {names}. The models in use are not touched."
 msgstr "{size} im Modellordner von Scriba, die kein Modell dieser Version verwendet: {names}. Die verwendeten Modelle bleiben unberührt."
+
+#: src/scriba/gui/meetings_page.py
+msgid "Meetings"
+msgstr "Besprechungen"
+
+#: src/scriba/gui/meetings_page.py
+#, python-brace-format
+msgid "Meetings ({count})"
+msgstr "Besprechungen ({count})"
+
+#: src/scriba/gui/meetings_page.py
+msgid "In Progress"
+msgstr "In Arbeit"
+
+#: src/scriba/gui/meetings_page.py
+msgid "Archive"
+msgstr "Archiv"
+
+#: src/scriba/gui/meetings_page.py
+msgid "Needs Finishing"
+msgstr "Abschluss ausstehend"
+
+#: src/scriba/gui/meetings_page.py
+msgid "Unavailable"
+msgstr "Nicht verfügbar"
+
+#: src/scriba/gui/meetings_page.py
+msgid "Ready to Transcribe"
+msgstr "Bereit zur Transkription"
+
+#: src/scriba/gui/meetings_page.py
+msgid "No Meetings"
+msgstr "Keine Besprechungen"
+
+#: src/scriba/gui/meetings_page.py
+msgid "The meetings could not be read."
+msgstr "Die Besprechungen konnten nicht gelesen werden."
+
+#: src/scriba/gui/meetings_page.py
+msgid "Go to Record"
+msgstr "Zur Aufnahme"
+
+#: src/scriba/gui/meetings_page.py
+msgid "Retry"
+msgstr "Erneut versuchen"
+
+#: src/scriba/gui/meetings_page.py
+msgid "Open Transcript"
+msgstr "Transkript öffnen"
+
+#: src/scriba/gui/meetings_page.py
+msgid "Choose Trim"
+msgstr "Ausschnitt wählen"
+
+#: src/scriba/gui/meetings_page.py
+msgid "More Actions"
+msgstr "Weitere Aktionen"
+
+#: src/scriba/gui/meetings_page.py
+msgid "The trim choice has expired."
+msgstr "Die Zeit zur Auswahl des Ausschnitts ist abgelaufen."
+
+msgid "Finishing Queued"
+msgstr "Fertigstellung eingereiht"
+
+msgid "Postpone"
+msgstr "Verschieben"
+
+msgid "Finishing will pause at a safe point."
+msgstr "Die Fertigstellung wird an einem sicheren Punkt unterbrochen."
+
+msgid "There is not enough room to finish this recording."
+msgstr "Für die Fertigstellung der Aufnahme ist nicht genug Speicherplatz frei."
+
+msgid "Finish the recording before transcribing it."
+msgstr "Schließe die Aufnahme vor der Transkription ab."
+
+#, python-brace-format
+msgid "Position {position}"
+msgstr "Position {position}"
+
+msgid "Queued transcriptions will resume when Scriba opens again."
+msgstr "Eingereihte Transkriptionen werden beim nächsten Start von Scriba fortgesetzt."
+
+msgid "Remove from Queue"
+msgstr "Aus der Warteschlange entfernen"
+
+msgid "The audio has changed since this transcription was queued."
+msgstr "Die Audiodatei hat sich seit dem Einreihen der Transkription geändert."
+
+msgid "This meeting already has a transcription queued."
+msgstr "Für diese Besprechung ist bereits eine Transkription eingereiht."
+
+msgid "Transcription Queued"
+msgstr "Transkription eingereiht"
+
+msgid "Play"
+msgstr "Wiedergabe"
+
+msgid "Playback Position"
+msgstr "Wiedergabeposition"
+
+msgid "Set Start"
+msgstr "Anfang setzen"
+
+msgid "Set End"
+msgstr "Ende setzen"
+
+msgid "Loading waveform…"
+msgstr "Wellenform wird geladen…"
+
+msgid "The waveform could not be loaded."
+msgstr "Die Wellenform konnte nicht geladen werden."
+
+msgid "Preparing audio…"
+msgstr "Audio wird vorbereitet…"
+
+msgid "The audio could not be played."
+msgstr "Das Audio konnte nicht wiedergegeben werden."
+
+msgid "This file has no audio track."
+msgstr "Diese Datei enthält keine Audiospur."
+
+msgid "The audio could not be decoded."
+msgstr "Das Audio konnte nicht dekodiert werden."

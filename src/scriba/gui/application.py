@@ -28,8 +28,9 @@ from scriba.app.log import complain  # noqa: E402
 from scriba.app.paths import in_flatpak  # noqa: E402
 from scriba.i18n import _  # noqa: E402
 
+from .playback import prepare_audio  # noqa: E402
 from .secondaries import present_secondary, watch_dialog  # noqa: E402
-from .ui import activities, load_style, recordings_folder, run_in_thread  # noqa: E402
+from .ui import activities, load_style, report, run_in_thread  # noqa: E402
 from .preferences import PreferencesDialog, about_dialog  # noqa: E402
 from .update_widgets import announce_update  # noqa: E402
 from .window import MainWindow  # noqa: E402
@@ -232,8 +233,6 @@ class App(Adw.Application):
         self._logout_cookie = 0
         self._quit_dialog = None
         self._finish_quit_dialog = None
-        self._recovery_dialog = None
-        self._recoveries = []
         self._preferences_dialogs: set[PreferencesDialog] = set()
         self._drain_source = 0
         self._models_stopped_for_exit = False
@@ -255,6 +254,7 @@ class App(Adw.Application):
 
     def do_startup(self):
         Adw.Application.do_startup(self)
+        run_in_thread(prepare_audio, lambda _result, error: error and report("preparing audio playback", error))
         self.cfg = config.load(self.paths.config_file)
         if self.cfg.language:
             i18n.use(self.cfg.language)         # the preference over the desktop's language
@@ -343,51 +343,11 @@ class App(Adw.Application):
             shot = os.environ.get(f"{ENV_PREFIX}_SCREENSHOT")
             if not shot:
                 GLib.idle_add(self._start_models)
-                self._scan_recovery()
+                self.window.meetings.refresh()
             if shot:   # developer aid (and the CI's smoke test): the window as PNG after a few seconds
                 GLib.timeout_add(int(float(os.environ.get(f"{ENV_PREFIX}_SCREENSHOT_DELAY", "3")) * 1000),
                                  lambda: self._screenshot(shot) and False)
         return self.window
-
-    def _scan_recovery(self):
-        from scriba.app import recovery
-        folder = recordings_folder(self.cfg)
-
-        def scanned(items, error):
-            if error is not None:
-                complain("looking for unfinished recordings", error)
-            elif not self.closing:
-                self._recoveries = items
-                self._offer_recovery()
-
-        run_in_thread(lambda: recovery.pending(folder), scanned)
-
-    def _offer_recovery(self):
-        if (self.closing or not self._recoveries or self._recovery_dialog is not None
-                or self.window is None or self.window.record.busy):
-            return
-        window = self.window
-        item = self._recoveries.pop(0)
-        heading = _("Finish the recording from {date} at {time}?").format(
-            date=item.when.strftime("%d/%m"), time=item.when.strftime("%H:%M"))
-        body = _("Some track details may be missing.") if item.orphan else ""
-        dialog = self._recovery_dialog = Adw.AlertDialog(heading=heading, body=body)
-        dialog.add_response("later", _("Later"))
-        dialog.add_response("complete", _("Finish Recording"))
-        dialog.set_response_appearance("complete", Adw.ResponseAppearance.SUGGESTED)
-        dialog.set_default_response("complete")
-        dialog.set_close_response("later")
-
-        def answered(_dialog, response):
-            self._recovery_dialog = None
-            if response == "complete" and not self.closing and not window.record.busy:
-                window.views.set_visible_child_name("record")
-                window.record.resume_saving(item)
-            else:
-                self._offer_recovery()
-
-        dialog.connect("response", answered)
-        dialog.present(window)
 
     @property
     def downloads(self):
@@ -439,7 +399,7 @@ class App(Adw.Application):
                 self._begin_quit()
             return
         window = self.window
-        if not system and window is not None and (window.record.busy or window.transcribe.busy):
+        if not system and window is not None and (window.record.busy or window.transcribe.busy or window.work.busy):
             self._confirm_quit()
         else:
             self._begin_quit()
@@ -452,8 +412,11 @@ class App(Adw.Application):
             parts.append(window.record.finishing_summary())
         elif window.record.busy:
             parts.append(_("The recording will be stopped and saved."))
-        if window.transcribe.busy:
-            parts.append(_("The transcription in progress will be cancelled."))
+        if window.work.active is not None and window.work.active.estimate is not None:
+            parts.append(_("Finishing will pause at a safe point."))
+        if window.transcribe.busy or any(job.transcript is not None
+                                        for job in (*window.work.waiting, window.work.active) if job is not None):
+            parts.append(_("Queued transcriptions will resume when Scriba opens again."))
         heading = _("Quitting when saving finishes") if finishing else _("Quit Scriba?")
         dialog = self._quit_dialog = Adw.AlertDialog(heading=heading, body="\n\n".join(parts))
         if finishing:
@@ -506,6 +469,7 @@ class App(Adw.Application):
                 window.set_sensitive(False)
                 window.transcribe.remember()
                 window.transcribe.stop_all()
+                window.work.suspend()
                 window.cards.stop()
                 if window.record.busy:
                     window.record.stop(then=lambda: None)
@@ -566,6 +530,7 @@ class App(Adw.Application):
             else:
                 self.window.present()
             self._show_close_error(error)
+            self.window.page_changed()
 
     def _show_close_error(self, error):
         dialog = Adw.AlertDialog(
@@ -767,7 +732,7 @@ class App(Adw.Application):
         window = self._window()
         if self.installing:
             message = _("Scriba will check for updates after installation finishes.")
-        elif window.record.busy:
+        elif window.record.busy or window.work.busy and not window.transcribe.busy:
             message = _("Scriba will check for updates after recording finishes.")
         elif window.transcribe.busy:
             message = _("Scriba will check for updates after transcription finishes.")
@@ -784,7 +749,7 @@ class App(Adw.Application):
     @property
     def _update_work_busy(self) -> bool:
         return (self._downloads is not None and self._downloads.busy) or (
-            self.window is not None and (self.window.record.busy or self.window.transcribe.busy
+            self.window is not None and (self.window.record.busy or self.window.transcribe.busy or self.window.work.busy
                                          or self.window.result.busy))
 
     def update_allowed(self, release) -> bool:
@@ -822,7 +787,7 @@ class App(Adw.Application):
         if self.background is not None:
             self.background.update()
         self.window.refresh_update_banner()
-        if self.window.record.busy or self.window.transcribe.busy:
+        if self.window.record.busy or self.window.transcribe.busy or self.window.work.busy:
             self.window.cards.stop()
         elif not self.downloads.busy:
             self.window.cards.start_if_needed()
@@ -866,7 +831,8 @@ class App(Adw.Application):
 
     def update_failed(self) -> None:
         self.installing = False
-        self.work_changed()
+        if self.window is not None:
+            self.window.page_changed()
 
     def _show_update(self, release) -> None:
         from .update_dialog import UpdateDialog

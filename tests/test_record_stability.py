@@ -13,6 +13,7 @@ Gtk, Adw = _setup.gtk_or_skip()
 from scriba.app import recording  # noqa: E402
 from scriba.core import devices as dev  # noqa: E402
 from scriba.app.config import Config  # noqa: E402
+from scriba.app.meeting_work import MeetingWork  # noqa: E402
 from scriba.app.paths import Paths  # noqa: E402
 from scriba.gui.record import RecordPage, Side  # noqa: E402
 from gi.repository import GLib  # noqa: E402
@@ -79,7 +80,7 @@ class RecordingLayoutTest(unittest.TestCase):
                                    installing=False)
         self.backend = SimpleNamespace(recorder_missing=lambda: [])
         self.window = SimpleNamespace(app=self.app, backend=self.backend, toast=lambda text: None,
-                                      page_changed=lambda: None)
+                                      page_changed=lambda: None, work=MeetingWork(self.app.paths.state))
         self.page = RecordPage(self.window)
         self.addCleanup(self.page.stop_all)
         self.mic = dev.Device("mic", "Headset microphone", dev.INPUT)
@@ -126,7 +127,7 @@ class RecordingLayoutTest(unittest.TestCase):
     def test_returning_to_idle_restores_device_selection_inside_the_same_source_rows(self):
         first = self.page.input_side.row
         self.started()
-        self.page.recorder = None
+        self.window.work.released_capture()
         self.page._show_idle()
         self.assertIs(self.page.input_side.row, first)
         self.assertTrue(self.page.input_side.switch_button.get_sensitive())
@@ -188,7 +189,7 @@ class GeometryTest(unittest.TestCase):
                 previous = settings.get_property("gtk-font-name")
                 try:
                     settings.set_property("gtk-font-name", font)
-                    self.page.recorder = None
+                    self.window.work.released_capture()
                     self.page._stopping = False
                     self.page._show_idle()
                     self.page._show_meters(recording.Meters())

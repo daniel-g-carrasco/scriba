@@ -5,6 +5,18 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 are `0.x` while the app evolves. Stable Windows and Linux packages are
 available from GitHub Releases. Linux Flatpak builds and runtime checks use GNOME Platform 50. The app's metainfo carries a shorter description.
 
+## [0.1.23] - 2026-12-15
+
+### Added
+- A Meetings button lists every meeting with its state: recording, finishing, to complete, a cut to choose, to transcribe, transcribing, transcribed, with the action for each. Unfinished recordings wait there instead of being asked about one by one at start.
+- Recording can start again as soon as the previous one is saved, while it is still being finished; finishing and transcriptions run one at a time, recording first.
+- Transcriptions can be queued and resume after a restart.
+- The trim control shows the recording's waveform, plays it from the cursor and sets the start or end at the point being heard (Ctrl+1 and Ctrl+2).
+
+### Changed
+- The proposed cut no longer holds the finishing: after 120 seconds only the call is kept, and the cut can be widened later from the original.
+- Quitting while recording saves the tracks and finishes them when Scriba opens again.
+
 ## [0.1.22] - 2026-12-15
 
 ### Fixed

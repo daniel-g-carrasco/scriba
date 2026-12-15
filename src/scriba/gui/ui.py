@@ -93,7 +93,7 @@ def window_colours(widget) -> tuple[tuple[int, int, int], tuple[int, int, int]] 
 
 # the style's values as variables (made by tools/make_style.py), then the
 # app's own rules, which use them
-STYLE_SHEETS = ("style.css", "app.css")
+STYLE_SHEETS = ("style.css", "waveform.css", "app.css")
 
 
 def load_style(display, folder: Path | None = None) -> list[str]:
@@ -124,6 +124,21 @@ def reveal(window, path: str) -> None:
     OpenDirectory inside the sandbox); a file that is not there any more
     opens the nearest folder that is."""
     _desktop_file(window, path, reveal=True)
+
+
+def drive_meeting_work(queue, *, blocked, changed):
+    job = queue.take_next(blocked=blocked)
+    if job is None:
+        return
+
+    def done(result, error):
+        queue.finished(job)
+        try:
+            job.done(result, error)
+        finally:
+            changed()
+
+    run_in_thread(lambda: queue.execute(job), done)
 
 
 def open_path(window, path: str) -> None:
@@ -240,17 +255,10 @@ def documents_folder() -> Path:
     return Path(found) if found else Path.home()
 
 
-RECORDINGS = "Scriba"       # the recordings' folder in the user's Music
-
-
 def recordings_folder(cfg) -> Path:
-    """Where the recordings go: the folder chosen in the preferences, else
-    a Scriba folder in the user's Music (Musica on an Italian Windows):
-    they are sound, and the user's own place for sound is there."""
-    if cfg.recordings_folder:
-        return Path(cfg.recordings_folder)
-    found = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC)
-    return (Path(found) if found else Path.home() / "Music") / RECORDINGS
+    from scriba.app.meetings import default_folder
+
+    return default_folder(cfg)
 
 
 def choose_folder(window, title: str, initial: str | None, chosen: Callable[[str], None],

@@ -14,7 +14,7 @@ import _setup
 
 _setup.gtk_or_skip()
 import fake_engines  # noqa: E402
-from test_window import TestApp  # noqa: E402
+from test_window import TestApp, close_test_window  # noqa: E402
 
 from scriba.app import config, services, updates  # noqa: E402
 from scriba.app.engines import ffmpeg  # noqa: E402
@@ -32,7 +32,7 @@ class UpdateWorkTest(unittest.TestCase):
         self.app = TestApp(tmp.name)
         self.app.cfg.measured_device = fake_engines.CARD.name
         self.window = self.app.window = MainWindow(self.app)
-        self.addCleanup(self.window.destroy)
+        self.addCleanup(close_test_window, self, self.window)
         self.release = updates.Release("99.0.0", "https://example/release", "Notes", [])
         self.presented, self.notices = [], []
         self.enterContext(mock.patch.object(UpdateDialog, "present", lambda dialog, _parent: self.presented.append(dialog)))
@@ -143,7 +143,7 @@ class UpdateWorkTest(unittest.TestCase):
         with self.immediate_check():
             for state in ("starting", "paused", "finishing", "transcribing"):
                 self.window.record._starting = state == "starting"
-                self.window.record.recorder = object() if state == "paused" else None
+                self.window.work.opened_capture(object() if state == "paused" else None)
                 self.window.record._stopping = state == "finishing"
                 self.window.transcribe.job = (object(),) if state == "transcribing" else None
                 self.window.page_changed()
@@ -152,7 +152,8 @@ class UpdateWorkTest(unittest.TestCase):
                 self.assertEqual(self.presented, [], state)
                 self.assertEqual(self.notices, [], state)
             self.window.record._starting = self.window.record._stopping = False
-            self.window.record.recorder = self.window.transcribe.job = None
+            self.window.work.released_capture()
+            self.window.transcribe.job = None
             self.window.page_changed()
         self.assertTrue(self.window.update_banner.get_revealed())
         self.assertEqual(len(self.presented), 1)
@@ -314,5 +315,6 @@ class UpdateWorkTest(unittest.TestCase):
         page.source, page.media = source, ffmpeg.Media(2, 1, False, 0)
         self.app.backend.runner = fake_engines.runner(lambda request: fake_engines.made_result(self.folder, source, []))
         page.start()
-        self.assertIsNotNone(page.job)
-        self.assertTrue(_setup.spin(lambda: page.job is None))
+        self.assertFalse(self.app.installing)
+        self.assertTrue(page.busy)
+        self.assertTrue(_setup.spin(lambda: self.window.nav.get_visible_page() is self.window.result))

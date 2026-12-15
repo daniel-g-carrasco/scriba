@@ -29,16 +29,18 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, Gtk  # noqa: E402
 
 from scriba import APP_NAME, WINDOWS  # noqa: E402
+from scriba.app.meeting_work import MeetingWork  # noqa: E402
 from scriba.i18n import _  # noqa: E402
 
 from . import about_widgets, update_widgets  # noqa: E402
 from .cards import CardTest  # noqa: E402
+from .meetings_page import MeetingsPage  # noqa: E402
 from .models_page import ModelsPage, progress_text  # noqa: E402
 from .record import RecordPage  # noqa: E402
 from .result import ResultPage  # noqa: E402
 from .style_values import SPACE_S  # noqa: E402
 from .transcribe import TranscribePage  # noqa: E402
-from .ui import file_dialog_done, header_bar, report, run_in_thread  # noqa: E402
+from .ui import drive_meeting_work, file_dialog_done, header_bar, report, run_in_thread  # noqa: E402
 from .ui import open_path as ui_open_path  # noqa: E402
 
 STATE_VERSION = 1       # window.json of another layout is ignored
@@ -56,6 +58,7 @@ class MainWindow(_WindowBase):
                          width_request=360, height_request=480)
         self.app = app
         self.backend = app.backend
+        self.work = MeetingWork(app.paths.state)
         self._state_file = app.paths.window_state_file
         self._restore_state()
         self.connect("close-request", self._on_close)
@@ -66,8 +69,10 @@ class MainWindow(_WindowBase):
         # the test of the graphics cards: Transcribe starts it once the models
         # are there, the preferences run it again
         self.cards = CardTest(app, self.backend)
+        self.cards.connect("changed", lambda *_: self.page_changed())
         self.transcribe = TranscribePage(self)
         self.record = RecordPage(self)
+        self.meetings = MeetingsPage(self)
         self.nav.add(self._main_page())
         self.result = ResultPage(self)
         self.nav.connect("popped", lambda *_: self._view_changed())
@@ -83,7 +88,7 @@ class MainWindow(_WindowBase):
         self.add_controller(target)
         # Ctrl+O, as GNOME's apps open a file (gui/application.py sets the key)
         action = Gio.SimpleAction.new("open", None)
-        action.connect("activate", lambda *_: self.transcribe.busy or self.choose_file())
+        action.connect("activate", lambda *_: self.choose_file())
         self.add_action(action)
         # the meters run while the Record page is on screen, and only then: not
         # with the window in the tray (unmapped) nor minimized (suspended: GTK
@@ -167,6 +172,7 @@ class MainWindow(_WindowBase):
         self.open_button.connect("clicked", lambda *_: self.choose_file())
         header.pack_start(self.open_button)
         header.pack_end(self.menu_button())
+        header.pack_end(self.meetings.button)
         view.add_top_bar(header)
         # a newer version: said here for as long as it is there, whatever
         # else announced it (a notification is gone in a few seconds)
@@ -190,25 +196,39 @@ class MainWindow(_WindowBase):
         self.nav.pop_to_tag("main")
         self.nav.push(self.models)
 
+    def show_meetings(self):
+        if self.nav.find_page("meetings") is None:
+            self.nav.add(self.meetings)
+        self.meetings.refresh(force=True)
+        self.nav.push(self.meetings)
+        self._view_changed()
+
+    def show_record(self):
+        self.nav.pop_to_tag("main")
+        self.views.set_visible_child_name("record")
+
     def _models_changed(self, state):
         self.models_banner.set_title(_("Preparing Transcription") + " · " + progress_text(state))
         self.models_banner.set_revealed(self.app.downloads.busy or state.phase in ("paused", "error"))
         self.app.work_changed()
 
     def page_changed(self) -> None:
-        """The header's Open follows the page: there where a recording can be
-        opened, including saved meetings while models are missing, but not
-        while a transcription is running."""
-        if not hasattr(self, "open_button"):
+        """The header follows the current view, while meeting work is independent."""
+        if self._closing or not hasattr(self, "open_button"):
             return
         state = self.transcribe.stack.get_visible_child_name()
-        self.open_button.set_visible(state in ("models", "setup", "failed") and
+        self.open_button.set_visible(state in ("models", "setup", "failed", "working") and
                                      self.views.get_visible_child_name() == "transcribe")
+        drive_meeting_work(self.work, blocked=self.app.closing or self.app.installing or self.cards.running is not None,
+                           changed=self.page_changed)
         self.app.work_changed()
+        if self.app.window is self:
+            self.meetings.refresh()
 
     def refresh_update_banner(self) -> None:
         self.update_banner.set_revealed(bool(self._update_version) and not self.record.busy
-                                        and not self.transcribe.busy and not self.app.downloads.busy and not self.app.installing)
+                                        and not self.transcribe.busy and not self.work.busy
+                                        and not self.app.downloads.busy and not self.app.installing)
 
     def show_update(self, version: str, asked) -> None:
         """The banner of a newer version; asked() opens what it brings."""
@@ -229,6 +249,7 @@ class MainWindow(_WindowBase):
     def settings_changed(self) -> None:
         """A preference changed: what the page shows from it, again."""
         self.transcribe.settings_changed()
+        self.meetings.refresh()
 
     def show_error_log(self) -> None:
         """The file the app's errors go to (app/errorlog.py), with the
@@ -260,13 +281,10 @@ class MainWindow(_WindowBase):
 
         dialog.open(self, None, file_dialog_done(self, "open_finish", self.open_path))
 
-    def open_path(self, path: str) -> None:
+    def open_path(self, path: str, *, edit_trim=False) -> None:
         """A recording, from the dialog, a drop, the command line or a
         second launch: the choices for it, on the Transcribe page."""
         if self.app.closing:
-            return
-        if self.transcribe.busy:
-            self.toast(_("A transcription is in progress: cancel it first."))
             return
         if self.result.busy:
             self.toast(_("The meeting is being saved or has an unfinished edit."))
@@ -277,7 +295,7 @@ class MainWindow(_WindowBase):
         if path.lower().endswith(".json"):
             self._open_meeting(path)
         else:
-            self.transcribe.open(path)
+            self.transcribe.open(path, edit_trim=edit_trim)
         self.page_changed()
 
     def _open_meeting(self, path: str) -> None:

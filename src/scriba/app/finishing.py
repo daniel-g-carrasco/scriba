@@ -6,51 +6,48 @@ import math
 import threading
 import time
 from dataclasses import dataclass
+from time import time as wall_time
 
 from scriba.app import jobs
-from scriba.app.task import check
 
 RATES = {"joining": 180.0, "cleaning": 12.0, "mixing": 50.0}
 CHOICE_SECONDS = 120
 
 
-class CallChoice:
-    def __init__(self, interval, *, duration=None, call=None, timer=time.monotonic):
-        self.interval = interval
-        self.duration = duration if duration is not None else interval[1]
-        self.call = call
-        self._timer = timer
-        self._until = timer() + CHOICE_SECONDS
-        self._ready = threading.Event()
-        self._lock = threading.Lock()
-        self._only_call = True
+@dataclass(frozen=True)
+class CutProposal:
+    interval: tuple[float, float]
+    duration: float
+    call: tuple[float, float] | None
+    deadline: float
+    answer: tuple[float, float] | None = None
+
+    @classmethod
+    def create(cls, interval, duration, call):
+        return cls(interval, duration, call, wall_time() + CHOICE_SECONDS)
+
+    @classmethod
+    def load(cls, data):
+        if data is None:
+            return None
+        interval = tuple(data["interval"])
+        duration, deadline = float(data["duration"]), float(data["deadline"])
+        call = tuple(data["call"]) if data.get("call") else None
+        answer = tuple(data["answer"]) if data.get("answer") else None
+        if not math.isfinite(deadline) or not math.isfinite(duration) or any(
+                not 0 <= start < end <= duration for start, end in (interval, call or interval, answer or interval)):
+            raise ValueError("invalid recording trim proposal")
+        return cls(interval, duration, call, deadline, answer)
 
     def left(self):
-        return max(0, math.ceil(self._until - self._timer()))
+        return max(0, math.ceil(self.deadline - wall_time()))
 
-    def answer(self, only_call):
-        with self._lock:
-            if self._ready.is_set() or not self.left():
-                return False
-            self._only_call = only_call
-            self._ready.set()
-            return True
+    def selection(self):
+        return self.answer if self.answer is not None else self.interval if not self.left() else None
 
-    def select(self, interval) -> bool:
+    def accepts(self, interval):
         start, end = interval
-        with self._lock:
-            if self._ready.is_set() or not self.left() or not 0 <= start < end <= self.duration:
-                return False
-            self.interval = start, end
-            return True
-
-    def wait(self, cancelled):
-        while True:
-            check(cancelled)
-            with self._lock:
-                if self._ready.is_set() or not self.left():
-                    return self._only_call
-            self._ready.wait(.2)
+        return self.answer is None and self.left() > 0 and 0 <= start < end <= self.duration
 
 
 @dataclass(frozen=True)

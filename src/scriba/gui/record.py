@@ -27,7 +27,6 @@ from __future__ import annotations
 import datetime
 import math
 import sys
-import threading
 
 import gi
 
@@ -35,15 +34,14 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
-from scriba import APP_NAME, WINDOWS  # noqa: E402
-from scriba.app import finishing, jobs, recording  # noqa: E402
+from scriba import APP_NAME  # noqa: E402
+from scriba.app import finishing, jobs, meetings, recording  # noqa: E402
 from scriba.app.task import Cancelled, Failure  # noqa: E402
 from scriba.core import devices as dev, levels, recording as rec  # noqa: E402
 from scriba.data.timing import clock  # noqa: E402
 from scriba.i18n import _  # noqa: E402
 
 from .style_values import ICON_RECORD, SIZE_METER, SIZE_PROGRESS, SPACE_L, SPACE_XL, SPACE_XS  # noqa: E402
-from .trim_range import TrimRange  # noqa: E402
 from .ui import choose_folder, escape, open_path, recordings_folder, report, run_in_thread  # noqa: E402
 
 TICK_MS = 100
@@ -352,14 +350,11 @@ class RecordPage(Adw.Bin):
         self.window, self.app, self.backend = window, window.app, window.backend
         self.monitor = None
         self._on_screen = False         # what the window last said (shown)
-        self.recorder = None
+        self.work = window.work
         self.folder = None
         self._tick_id = 0
         self._starting = self._stopping = False
         self._estimate = None
-        self._finish_cancel = None
-        self._call_choice = None
-        self._withdraw_call_choice = None
         self.call_action = None
         self._call_prompt_at = None
         self._call_dialog = None
@@ -387,6 +382,10 @@ class RecordPage(Adw.Bin):
         return self.app.cfg
 
     @property
+    def recorder(self):
+        return self.work.recorder
+
+    @property
     def busy(self) -> bool:
         return self.recorder is not None or self._starting or self._stopping
 
@@ -402,6 +401,9 @@ class RecordPage(Adw.Bin):
         view = Adw.ToolbarView()
         self.banner = Adw.Banner(use_markup=False, revealed=False)
         view.add_top_bar(self.banner)
+        self.proposal_banner = Adw.Banner(use_markup=False, button_label=_("Choose Trim"), revealed=False)
+        self.proposal_banner.connect("button-clicked", lambda *_: self.window.meetings.choose_latest())
+        view.add_top_bar(self.proposal_banner)
         page = Adw.PreferencesPage()
 
         group = Adw.PreferencesGroup()
@@ -433,17 +435,6 @@ class RecordPage(Adw.Bin):
         self.skip_finish = Gtk.Button(label=_("Skip Finishing"), halign=Gtk.Align.CENTER)
         self.skip_finish.connect("clicked", lambda *_args: self.skip_finishing())
         finishing_controls.append(self.skip_finish)
-        self.choice_editor = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, visible=False)
-        self.trim_control = None
-        finishing_controls.append(self.choice_editor)
-        self.choice_buttons = Gtk.Box(spacing=SPACE_XS, halign=Gtk.Align.CENTER, visible=False)
-        for label, only_call in ((_("Trim"), True), (_("Keep All"), False)):
-            button = Gtk.Button(label=label)
-            if only_call:
-                button.add_css_class("suggested-action")
-            button.connect("clicked", lambda _button, only=only_call: self._answer_call_choice(only))
-            self.choice_buttons.append(button)
-        finishing_controls.append(self.choice_buttons)
         self.controls = Gtk.Stack(vhomogeneous=True, hhomogeneous=True, halign=Gtk.Align.CENTER,
                                   margin_top=SPACE_XS)
         idle_buttons = Gtk.Box(halign=Gtk.Align.CENTER)
@@ -664,10 +655,13 @@ class RecordPage(Adw.Bin):
         if refused:
             self._banner(refused)
             return
+        if self.cfg.remember_queue_root(folder):
+            self.app.save_config()
         now = datetime.datetime.now()
         stem = rec.stem(now, recording.file_words()["recording"])
         monitor, self.monitor = self.monitor, None
         self._starting = True
+        self.work.begin_capture(folder, int(plan.input is not None) + len(plan.outputs))
         self._stop_requested = False
         self.last_error = ""
         self.window.page_changed()
@@ -680,20 +674,13 @@ class RecordPage(Adw.Bin):
         meeting = []
 
         def work():
-            monitor.stop()          # the meters' streams closed before the recording's open
-            # a folder of its own for each recording, with every file of it (the transcripts too)
-            meeting.append(recording.meeting_folder(folder, now))
-            recorder = self.backend.recorder(plan, meeting[0], stem)
-            recorder.follow_call = WINDOWS and self.cfg.follow_call_mute
-            recorder.teams_names = WINDOWS and self.cfg.teams_names
-            recorder.call_stop_minutes = min(60, max(0, self.cfg.call_stop_minutes)) if WINDOWS else None
-            recorder.start()
-            return recorder
+            return self.work.open_capture(self.backend, monitor, plan, folder, now, stem, self.cfg, meeting)
 
         run_in_thread(work, lambda recorder, error: self._started(recorder, error, meeting[0] if meeting else folder))
 
     def _started(self, recorder, error, folder) -> None:
         self._starting = False
+        self.work.opened_capture(recorder)
         closing = getattr(self.app, "closing", False)
         if error is not None:
             self._stop_requested, self._then = False, None
@@ -710,7 +697,7 @@ class RecordPage(Adw.Bin):
                 self.shown(self._on_screen)
             self.window.page_changed()
             return
-        self.recorder, self.folder = recorder, folder
+        self.folder = folder
         self._events = 0
         self.banner.set_revealed(False)
         self.controls.set_visible_child_name("recording")
@@ -875,19 +862,11 @@ class RecordPage(Adw.Bin):
 
     @property
     def finishing_progress(self):
-        return self._estimate.snapshot() if self._stopping and self._estimate is not None else None
+        return self._estimate.snapshot() if self._estimate is not None else None
 
     def _show_finishing(self):
-        if self._call_choice is not None:
-            self.state_label.set_label(self._call_choice_title())
-            self.finish_step.set_label(self._call_choice_countdown())
-            self.finish_bar.set_fraction(1 - self._call_choice.left() / finishing.CHOICE_SECONDS)
-            dialog = getattr(self.app, "_finish_quit_dialog", None)
-            if dialog is not None:
-                dialog.set_body(self.finishing_summary())
-            return
         status = self.finishing_progress
-        if status is not None and status.step and status.step != recording.WAITING:
+        if status is not None and status.step:
             self.state_label.set_label(finishing_eta(status))
             self.finish_step.set_label(finishing_words(status.step))
             self.finish_bar.set_fraction(status.fraction)
@@ -896,69 +875,10 @@ class RecordPage(Adw.Bin):
                 dialog.set_body(self.finishing_summary())
 
     def finishing_summary(self):
-        if self._call_choice is not None:
-            return f"{self._call_choice_title()}\n{self._call_choice_countdown()}"
         status = self.finishing_progress
         if status is None or not status.step:
             return _("Finishing the Recording…")
         return f"{status.fraction:.0%} · {finishing_eta(status)}\n{finishing_words(status.step)}"
-
-    def _call_choice_title(self):
-        return _("Trim the Recording")
-
-    def _call_choice_countdown(self):
-        return _("Automatic trim in {time}").format(time=clock(self._call_choice.left()))
-
-    def _answer_call_choice(self, only_call):
-        if only_call and self.trim_control is not None and not self.trim_control.read_entries():
-            return
-        if self._call_choice is not None and self._call_choice.answer(only_call):
-            self.choice_buttons.set_sensitive(False)
-            self.choice_editor.set_sensitive(False)
-
-    def _show_call_choice(self, choice):
-        if not self._stopping or self._finish_cancel is None or self._finish_cancel.is_set():
-            return
-        self._call_choice = choice
-        self.skip_finish.set_visible(False)
-        self.trim_control = TrimRange(choice.duration, choice.interval, choice.call,
-                                      editable=True, changed=choice.select)
-        self.choice_editor.append(self.trim_control)
-        self.choice_editor.set_sensitive(True)
-        self.choice_editor.set_visible(True)
-        self.choice_buttons.set_sensitive(True)
-        self.choice_buttons.set_visible(True)
-        self._show_finishing()
-        notify = getattr(self.app, "notify_recording_choice", None)
-        if notify is not None and not self._on_screen:
-            self._withdraw_call_choice = notify(self._call_choice_title(), choice.answer)
-
-    def _hide_call_choice(self):
-        self._call_choice = None
-        if self._withdraw_call_choice is not None:
-            self._withdraw_call_choice()
-            self._withdraw_call_choice = None
-        self.choice_buttons.set_visible(False)
-        self.choice_editor.set_visible(False)
-        if self.trim_control is not None:
-            self.choice_editor.remove(self.trim_control)
-            self.trim_control = None
-        self.skip_finish.set_visible(True)
-
-    def _choose_call(self, estimate, interval, cancelled, duration, call):
-        if getattr(self.app, "closing", False):
-            raise Cancelled()
-        choice = finishing.CallChoice(interval, duration=duration, call=call)
-        GLib.idle_add(self._show_call_choice, choice)
-        try:
-            only_call = choice.wait(cancelled)
-            if only_call:
-                start, end = choice.interval
-                estimate.use_excerpt(end - start)
-                return start, end
-            return None
-        finally:
-            GLib.idle_add(self._hide_call_choice)
 
     def pause(self) -> None:
         if getattr(self.app, "closing", False) or self.recorder is None or self._stopping:
@@ -969,40 +889,28 @@ class RecordPage(Adw.Bin):
             self.recorder.pause()
 
     def skip_finishing(self) -> None:
-        if self._stopping and self._finish_cancel is not None:
-            self._finish_cancel.set()
+        if self._stopping:
             skip_close = getattr(self.recorder, "skip_close", None)
             if skip_close is not None:
                 skip_close()
             self.skip_finish.set_sensitive(False)
 
-    def resume_saving(self, item):
-        if self.busy:
+    @property
+    def meeting_capture(self):
+        journal = getattr(self.recorder, "journal", None)
+        return meetings.Capture(journal, self._stopping) if journal is not None else None
+
+    def resume_saving(self, item, *, open_result=True):
+        if self.app.closing:
             return
-        self.folder = item.folder
-        self.last_error = ""
-        self._stop_monitor()
         duration, roles = item.summary
-        self.time_label.set_label(clock(duration))
-        estimate, cancel = self._prepare_finishing(duration, roles)
-        self._ticking()
-
-        def work():
-            finished = self.backend.recover(item, cancel, estimate.step, fraction=estimate.report,
-                                            choose=lambda interval, event, duration, call:
-                                            self._choose_call(estimate, interval, event, duration, call))
-            if not cancel.is_set():
-                estimate.complete()
-            return finished, recording.Status("stopped", duration, (), {}, (), (), 0)
-
-        run_in_thread(work, self._stopped)
+        self._enqueue_finish(item, item.folder, item.stem, duration, roles, open_result=open_result)
 
     def _prepare_finishing(self, duration, roles):
         self._stopping = True
+        self.work.capture_changing = True
         self._clear_call_end()
-        estimate = self._estimate = finishing.Estimate(
-            getattr(self.backend, "speeds_file", None), duration, len(roles), roles.count("me"))
-        cancel = self._finish_cancel = threading.Event()
+        self._estimate = finishing.Estimate(None, duration, len(roles), roles.count("me"))
         self.skip_finish.set_sensitive(True)
         self.controls.set_visible_child_name("finishing")
         self._show_finishing()
@@ -1010,14 +918,9 @@ class RecordPage(Adw.Bin):
         self.stop_button.set_sensitive(False)
         self.record_button.set_sensitive(False)
         self.window.page_changed()
-        return estimate, cancel
 
     def stop(self, then=None) -> None:
-        """The recording stopped, its files closed and made whole (in a
-        thread). A stop requested during start is consumed by _started.
-        The first then() is called once on success only; finalization errors
-        block an application exit and leave the recording files reviewable.
-        """
+        """Close the current capture and hand over its durable checkpoint."""
         if then is not None and self._then is None:
             self._then = then
         self._stop_requested = True
@@ -1032,65 +935,81 @@ class RecordPage(Adw.Bin):
             return
         self._stop_requested = False
         status = recorder.snapshot()
-        estimate, cancel = self._prepare_finishing(status.elapsed, [t.role for t in status.tracks])
+        self._prepare_finishing(status.elapsed, [t.role for t in status.tracks])
+        run_in_thread(lambda: self.work.close_capture(recorder),
+                      lambda result, error: self._capture_closed(recorder, result, error))
 
-        def work():
-            takes = recorder.stop()
-            status = recorder.snapshot()
-            finished = self.backend.finish(takes, recorder.folder, recorder.stem, cancelled=cancel,
-                                           progress=estimate.step, elapsed=status.elapsed, fraction=estimate.report,
-                                           journal=getattr(recorder, "journal", None),
-                                           choose=lambda interval, event, duration, call:
-                                           self._choose_call(estimate, interval, event, duration, call))
-            if not cancel.is_set():
-                estimate.complete()
-            return finished, status
-
-        run_in_thread(work, self._stopped)
-
-    def _stopped(self, result, error) -> None:
-        self._hide_call_choice()
-        journal = getattr(self.recorder, "journal", None)
-        if journal is not None:
-            self.folder = journal.folder
-        self.recorder, self._stopping = None, False
+    def _capture_closed(self, recorder, result, error):
+        journal = getattr(recorder, "journal", None)
+        closing = self.app.closing
+        self.work.released_capture()
+        self._stopping = False
+        self._estimate = None
         self._clear_call_end()
-        self._finish_cancel = None
         self._stop_requested = False
-        closing = getattr(self.app, "closing", False)
         self.stack.set_visible_child_name("page")
         self._show_idle()
         self._ticking()
         then, self._then = self._then, None
         if error is not None:
-            report("finishing the recording", error)
-            message = str(error) if isinstance(error, Failure) else \
-                _("The recording could not be finished: {error}").format(error=error)
-            if self.folder is not None:
-                message += " " + _("Check the recording files in {folder}.").format(folder=self.folder)
-            self._remember_error(message)
-            self._banner(message)
-            self.window.toast(message)
+            self._finish_failed(journal, recorder.folder, error)
             if closing:
                 self.app.block_exit(error)
         else:
-            finished, status = result
-            self.last_finished = finished
-            self.folder = finished.recording.parent
+            takes, status = result
             if status.error:
                 self._remember_error(status.error)
                 self.window.toast(status.error)
-            if closing:
-                for note in finished.notes:
-                    print(f"finishing the recording: {note}", file=sys.stderr, flush=True)
-            if then is None and not closing:
-                self.window.recorded(finished)
-        if error is None and then is not None:
-            then()
-            return
-        if not closing:
+            if journal is not None and journal.audio_close_timed_out:
+                self.window.toast(_("An audio device did not close in time. The available audio was saved."))
+            if not closing:
+                self._enqueue_finish(journal, recorder.folder, recorder.stem, status.elapsed,
+                                     [take.role for take in takes], takes=takes, open_result=True)
+            if then is not None:
+                then()
+        if not closing and not self.app.closing:
             self.shown(self._on_screen)
         self.window.page_changed()
-        next_recovery = getattr(self.app, "_offer_recovery", None)
-        if next_recovery is not None:
-            next_recovery()
+
+    def _enqueue_finish(self, journal, folder, stem, elapsed, roles, *, takes=None, open_result):
+        def done(finished, error):
+            final_folder = journal.folder if journal is not None else folder
+            if error is not None:
+                if not isinstance(error, Cancelled):
+                    self._finish_failed(journal, final_folder, error)
+                return
+            self.last_finished = finished
+            if self.app.closing:
+                for note in finished.notes:
+                    print(f"finishing the recording: {note}", file=sys.stderr, flush=True)
+                return
+            library = getattr(self.window, "meetings", None)
+            if library is not None:
+                if journal is not None and finished.proposal is not None:
+                    library.offer_choice(journal, finished.proposal, visible=self._on_screen)
+                elif journal is not None and finished.pending and finished.notes and not job.cancel.is_set():
+                    library.failed(journal, " ".join(finished.notes))
+                library.refresh(force=True)
+            if open_result and not self.busy:
+                self.window.recorded(finished)
+            else:
+                for note in finished.notes:
+                    self.window.toast(note)
+
+        job = self.work.finish_recording(self.backend, journal, folder, stem, elapsed, roles, done, takes=takes)
+        if self.work.enqueue(job):
+            self.window.page_changed()
+
+    def _finish_failed(self, journal, folder, error):
+        report("finishing the recording", error)
+        message = str(error) if isinstance(error, Failure) else \
+            _("The recording could not be finished: {error}").format(error=error)
+        message += " " + _("Check the recording files in {folder}.").format(folder=folder)
+        if not self.busy:
+            self._remember_error(message)
+            self._banner(message)
+        self.window.toast(message)
+        library = getattr(self.window, "meetings", None)
+        if journal is not None and library is not None:
+            library.failed(journal, message)
+            library.refresh(force=True)

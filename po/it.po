@@ -1147,10 +1147,6 @@ msgstr "Scegli la cartella dei file"
 msgid "Transcribe"
 msgstr "Trascrivi"
 
-#: src/scriba/gui/transcribe.py src/scriba/gui/window.py
-msgid "A transcription is in progress: cancel it first."
-msgstr "C'è una trascrizione in corso: prima annullala."
-
 #: src/scriba/gui/transcribe.py
 #, python-brace-format
 msgid "“{name}” is not a file that can be transcribed."
@@ -1895,9 +1891,6 @@ msgstr "Completamento della registrazione e salvataggio dei file"
 msgid "The recording will be stopped and saved."
 msgstr "La registrazione verrà interrotta e salvata."
 
-msgid "The transcription in progress will be cancelled."
-msgstr "La trascrizione in corso verrà annullata."
-
 msgid "Quit Scriba?"
 msgstr "Uscire da Scriba?"
 
@@ -2500,9 +2493,6 @@ msgstr "Non è stato possibile leggere la registrazione salvata."
 msgid "Recovered tracks from their filenames and tags. Device changes and intervals without tags could not be restored."
 msgstr "Tracce recuperate dai nomi dei file e dai tag. I cambi di dispositivo e gli intervalli privi di tag non sono stati recuperati."
 
-msgid "Finish the recording from {date} at {time}?"
-msgstr "Completo la registrazione del {date} alle {time}?"
-
 msgid "Some track details may be missing."
 msgstr "Alcuni dettagli delle tracce potrebbero mancare."
 
@@ -3066,3 +3056,128 @@ msgstr "Togliere i file di modelli non più usati?"
 #, python-brace-format
 msgid "{size} in Scriba's folder of models that no model of this version uses: {names}. The models in use are not touched."
 msgstr "{size} nella cartella dei modelli di Scriba che nessun modello di questa versione usa: {names}. I modelli in uso non vengono toccati."
+
+#: src/scriba/gui/meetings_page.py
+msgid "Meetings"
+msgstr "Riunioni"
+
+#: src/scriba/gui/meetings_page.py
+#, python-brace-format
+msgid "Meetings ({count})"
+msgstr "Riunioni ({count})"
+
+#: src/scriba/gui/meetings_page.py
+msgid "In Progress"
+msgstr "In attività"
+
+#: src/scriba/gui/meetings_page.py
+msgid "Archive"
+msgstr "Archivio"
+
+#: src/scriba/gui/meetings_page.py
+msgid "Needs Finishing"
+msgstr "Da completare"
+
+#: src/scriba/gui/meetings_page.py
+msgid "Unavailable"
+msgstr "Non disponibile"
+
+#: src/scriba/gui/meetings_page.py
+msgid "Ready to Transcribe"
+msgstr "Da trascrivere"
+
+#: src/scriba/gui/meetings_page.py
+msgid "No Meetings"
+msgstr "Nessuna riunione"
+
+#: src/scriba/gui/meetings_page.py
+msgid "The meetings could not be read."
+msgstr "Impossibile leggere le riunioni."
+
+#: src/scriba/gui/meetings_page.py
+msgid "Go to Record"
+msgstr "Vai a Registra"
+
+#: src/scriba/gui/meetings_page.py
+msgid "Retry"
+msgstr "Riprova"
+
+#: src/scriba/gui/meetings_page.py
+msgid "Open Transcript"
+msgstr "Apri trascrizione"
+
+#: src/scriba/gui/meetings_page.py
+msgid "Choose Trim"
+msgstr "Scegli il taglio"
+
+#: src/scriba/gui/meetings_page.py
+msgid "More Actions"
+msgstr "Altre azioni"
+
+#: src/scriba/gui/meetings_page.py
+msgid "The trim choice has expired."
+msgstr "Il tempo per scegliere il taglio è scaduto."
+
+msgid "Finishing Queued"
+msgstr "Rifinitura in coda"
+
+msgid "Postpone"
+msgstr "Rimanda"
+
+msgid "Finishing will pause at a safe point."
+msgstr "La rifinitura si fermerà a un punto di ripresa."
+
+msgid "There is not enough room to finish this recording."
+msgstr "Spazio insufficiente per rifinire la registrazione."
+
+msgid "Finish the recording before transcribing it."
+msgstr "Completa la registrazione prima di trascriverla."
+
+#, python-brace-format
+msgid "Position {position}"
+msgstr "Posizione {position}"
+
+msgid "Queued transcriptions will resume when Scriba opens again."
+msgstr "Le trascrizioni in coda riprenderanno alla riapertura di Scriba."
+
+msgid "Remove from Queue"
+msgstr "Togli dalla coda"
+
+msgid "The audio has changed since this transcription was queued."
+msgstr "L’audio è cambiato dopo l’accodamento della trascrizione."
+
+msgid "This meeting already has a transcription queued."
+msgstr "Questa riunione ha già una trascrizione in coda."
+
+msgid "Transcription Queued"
+msgstr "Trascrizione in coda"
+
+msgid "Play"
+msgstr "Riproduci"
+
+msgid "Playback Position"
+msgstr "Posizione di riproduzione"
+
+msgid "Set Start"
+msgstr "Imposta inizio"
+
+msgid "Set End"
+msgstr "Imposta fine"
+
+msgid "Loading waveform…"
+msgstr "Caricamento della forma d’onda…"
+
+msgid "The waveform could not be loaded."
+msgstr "Impossibile caricare la forma d’onda."
+
+msgid "Preparing audio…"
+msgstr "Preparazione dell’audio…"
+
+msgid "The audio could not be played."
+msgstr "Impossibile riprodurre l’audio."
+
+msgid "This file has no audio track."
+msgstr "Questo file non contiene tracce audio."
+
+msgid "The audio could not be decoded."
+msgstr "Impossibile decodificare l’audio."

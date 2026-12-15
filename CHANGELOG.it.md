@@ -1,5 +1,17 @@
 # Novità di Scriba
 
+## [0.1.23] - 2026-12-15
+
+### Aggiunte
+- Il pulsante Riunioni elenca ogni riunione con il suo stato (in registrazione, in rifinitura, da completare, taglio da scegliere, da trascrivere, in trascrizione, trascritta) e l’azione per ciascuna. Le registrazioni non finite aspettano lì invece di essere proposte una alla volta all’apertura.
+- Si può registrare di nuovo appena la registrazione precedente è salvata, mentre viene ancora rifinita; rifiniture e trascrizioni procedono una alla volta, con precedenza alla registrazione.
+- Le trascrizioni si possono mettere in coda e riprendono dopo un riavvio.
+- Il controllo del taglio mostra la forma d’onda della registrazione, la fa ascoltare dal cursore e mette l’inizio o la fine nel punto in ascolto (Ctrl+1 e Ctrl+2).
+
+### Modifiche
+- Il taglio proposto non ferma più la rifinitura: dopo 120 secondi viene tenuta solo la call, e il taglio si può allargare dopo dall’originale.
+- Chiudendo Scriba durante una registrazione, le tracce vengono salvate e rifinite alla riapertura.
+
 ## [0.1.22] - 2026-12-15
 
 ### Correzioni

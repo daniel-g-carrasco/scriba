@@ -66,6 +66,14 @@ class TestApp(app_mod.App):
         self.saved += 1
 
 
+def close_test_window(test, window):
+    """Wait for the queue's workers before removing the temporary profile."""
+    window.destroy()
+    window.work.suspend()
+    test.assertTrue(_setup.spin(lambda: not (window.meetings.scanning or window.transcribe._submitting
+                                             or window.work.active)))
+
+
 class WindowTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -87,7 +95,7 @@ class WindowTest(unittest.TestCase):
     def window(self) -> MainWindow:
         window = MainWindow(self.app)
         window.result.muted = True
-        self.addCleanup(window.destroy)
+        self.addCleanup(close_test_window, self, window)
         return window
 
     def opened(self, media=None) -> MainWindow:
@@ -300,7 +308,7 @@ class WindowTest(unittest.TestCase):
         self.addCleanup(hold.set)
         self.engines.runner = fake_engines.runner(
             lambda r: fake_engines.made_result(self.out, self.recording, fake_engines.lines()))
-        window = self.opened()
+        window = self.app.window = self.opened()
         page = window.transcribe
         self.assertTrue(_setup.spin(lambda: "Testing the graphics cards" in page.device_row.get_subtitle()))
         self.assertTrue(page.device_spinner.get_visible())
@@ -440,13 +448,15 @@ class WindowTest(unittest.TestCase):
         control = dialogs[0].get_extra_child()
         self.assertIsInstance(control, TrimRange)
         self.assertEqual(control.selection.interval, (130, 1685))
-        self.assertTrue(control.key("start", Gdk.KEY_Right, Gdk.ModifierType.SHIFT_MASK))
+        self.assertTrue(control.waveform.key("start", Gdk.KEY_Right, Gdk.ModifierType.SHIFT_MASK))
         self.assertEqual(control.selection.start, 140)
-        self.assertTrue(control.key("end", Gdk.KEY_Left, Gdk.ModifierType(0)))
+        self.assertTrue(control.waveform.key("end", Gdk.KEY_Left, Gdk.ModifierType(0)))
         self.assertEqual(control.selection.end, 1684)
-        control._resized(None, 360, 64)
-        control._begin(None, 24 + control.selection.position("start", 312), 30)
-        control._drag(None, 20 * 312 / 2570, 0)
+        control.seek(160)
+        self.assertTrue(control._mark(None, "start"))
+        self.assertEqual(control.selection.start, 160)
+        control.waveform.key("cursor", Gdk.KEY_Right, Gdk.ModifierType(0))
+        self.assertEqual(control.waveform.position, 161)
         self.assertEqual(control.selection.start, 160)
         control.entries["start"].set_text("02:30")
         control.entries["end"].set_text("29:30")
@@ -507,8 +517,8 @@ class WindowTest(unittest.TestCase):
         page = window.transcribe
         page.terms_row.set_text("Cantiere Esempio, cavedi")
         page.start_button.emit("clicked")
-        self.assertEqual(self.state(window), "working")
-        self.assertFalse(window.open_button.get_visible())
+        self.assertTrue(_setup.spin(lambda: self.state(window) == "working"))
+        self.assertTrue(window.open_button.get_visible())
         self.assertTrue(_setup.spin(lambda: window.nav.get_visible_page() is window.result))
         self.assertEqual(made[0].terms, ("Cantiere Esempio", "cavedi"))
         self.assertEqual(self.app.cfg.terms, "Cantiere Esempio, cavedi")             # remembered for the next time
@@ -1286,7 +1296,7 @@ class RecordPageTest(unittest.TestCase):
     def window(self) -> MainWindow:
         window = MainWindow(self.app)
         window.result.muted = True
-        self.addCleanup(window.destroy)
+        self.addCleanup(close_test_window, self, window)
         window.present()
         self.assertTrue(_setup.spin(lambda: window.get_mapped(), 5))
         page = window.record
@@ -1424,26 +1434,26 @@ class RecordPageTest(unittest.TestCase):
         page.output_side.row.set_enable_expansion(True)
         self.assertTrue(page.record_button.get_sensitive())
 
-    def test_stop_shows_one_editable_selection_and_keep_all_uses_the_same_choice(self):
-        from scriba.app.finishing import CallChoice
+    def test_proposed_trim_is_visible_on_record_and_the_same_meeting_row(self):
+        from scriba.app import meetings, recovery
+        from scriba.app.finishing import CutProposal
 
         window = self.window()
-        page = window.record
-        now = [1000]
-        page._stopping = page._on_screen = True
-        page._finish_cancel = threading.Event()
-        choice = CallChoice((130, 1685), duration=2570, call=(130, 1685), timer=lambda: now[0])
-        page._show_call_choice(choice)
-        self.assertEqual(page.trim_control.selection.interval, (130, 1685))
-        self.assertEqual(len(page.trim_control.call_marks), 2)
-        now[0] += 18
-        page._show_finishing()
-        self.assertEqual(page.finish_step.get_text(), "Automatic trim in 01:42")
-        self.assertEqual(page.choice_buttons.get_first_child().get_label(), "Trim")
-        page.choice_buttons.get_last_child().emit("clicked")
-        self.assertFalse(choice.wait(None))
-        page._hide_call_choice()
-        self.assertIsNone(page.trim_control)
+        folder = self.tmp / "2026-12-09 09-00-00"
+        folder.mkdir()
+        journal = recovery.Journal(folder, folder.name)
+        proposal = CutProposal.create((130, 1685), 2570, (130, 1685))
+        journal.proposal = proposal
+        item = meetings.Meeting(folder, None, None, journal.when, "Sample review", 2570, journal=journal)
+        window.meetings.offer_choice(journal, proposal, visible=True)
+        window.meetings.show_items([item])
+        self.assertTrue(window.record.proposal_banner.get_revealed())
+        self.assertIn("Automatic trim in", window.record.proposal_banner.get_title())
+        row = window.meetings.rows[0][1]
+        self.assertIn("Automatic trim in", row.get_subtitle())
+        with mock.patch("scriba.gui.meetings_page.choose_trim") as choose:
+            window.meetings.choose_latest()
+        self.assertEqual(choose.call_args.args[1:4], (2570, (130, 1685), (130, 1685)))
 
     def test_a_recording_shows_its_tracks_and_warnings_and_goes_to_transcribe_when_stopped(self):
         from scriba.app import recording as recordings
@@ -1473,6 +1483,7 @@ class RecordPageTest(unittest.TestCase):
         page.stop_button.emit("clicked")
         self.assertTrue(_setup.spin(lambda: not page.busy, 5))
         joined = Path(recorder.folder) / f"{recorder.stem}.mka"
+        self.assertTrue(_setup.spin(lambda: window.transcribe.source == joined, 5))
         self.assertTrue(joined.is_file())
         self.assertEqual(window.views.get_visible_child_name(), "transcribe")
         self.assertEqual(window.transcribe.source, joined)
@@ -1516,6 +1527,8 @@ class RecordPageTest(unittest.TestCase):
         self.assertTrue(page.record_button.get_sensitive())
 
     def test_closing_while_recording_asks_and_stopping_closes_the_files_first(self):
+        from scriba.app.recovery import Journal
+
         window = self.window()
         self.app.window = window
         self.app.quit = mock.Mock()
@@ -1525,11 +1538,25 @@ class RecordPageTest(unittest.TestCase):
         self.assertTrue(window.get_visible())              # asked, not closed
         self.assertEqual(recorder.state, "recording")
         self.assertIsNotNone(self.app._quit_dialog)
-        self.app._quit_dialog.emit("response", "quit")
-        self.assertTrue(_setup.spin(lambda: self.app.exit_ready, 5))
+        journal = recorder.journal = Journal(recorder.folder, recorder.stem)
+        stop = recorder.stop
+
+        def checkpoint():
+            takes = stop()
+            journal.auto_finish = True
+            journal.save("finishing:closing", takes, recorder.elapsed)
+            return takes
+
+        with mock.patch.object(recorder, "stop", side_effect=checkpoint):
+            self.app._quit_dialog.emit("response", "quit")
+            self.assertTrue(_setup.spin(lambda: self.app.exit_ready, 5))
         self.app.quit.assert_called_once()
         self.assertEqual(recorder.state, "stopped")
-        self.assertEqual(len(self.engines.finished), 1)
+        data = journal.read()
+        self.assertEqual(data["phase"], "finishing:closing")
+        self.assertTrue(data["auto_finish"])
+        self.assertTrue(all(take.path.is_file() for take in recorder.takes))
+        self.assertEqual(self.engines.finished, [])
 
     def test_without_gstreamer_the_page_says_so_and_transcribe_still_works(self):
         self.engines.missing_pieces = ["wasapi2src"]
@@ -1678,7 +1705,7 @@ class StyleSheetsTest(unittest.TestCase):
         from gi.repository import Gdk
 
         from scriba.gui.ui import STYLE_SHEETS, load_style
-        self.assertEqual(STYLE_SHEETS, ("style.css", "app.css"))
+        self.assertEqual(STYLE_SHEETS, ("style.css", "waveform.css", "app.css"))
         self.assertEqual(load_style(Gdk.Display.get_default()), [])
 
     def test_what_gtk_refuses_is_said_with_file_and_line(self):
@@ -1691,9 +1718,9 @@ class StyleSheetsTest(unittest.TestCase):
             ":root { --probe-m: 8px; }\n.probe-zone { border-radius: var(--probe-m); }\n"
             ".probe-broken { colour-of: nothing; }\n", encoding="utf-8")
         refused = load_style(Gdk.Display.get_default(), folder)
-        self.assertEqual(len(refused), 2, refused)
+        self.assertEqual(len(refused), 3, refused)
         self.assertTrue(refused[0].startswith("style.css:3: "), refused)
-        self.assertEqual(refused[1], "app.css: missing")
+        self.assertEqual(refused[1:], ["waveform.css: missing", "app.css: missing"])
 
 
 class ScreenshotTest(unittest.TestCase):

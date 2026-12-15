@@ -2,21 +2,28 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from scriba.core import speech_languages
 
 from . import custom_models, settings
 from .settings import Notice as Notice, backup_file as backup_file
 
-CONFIG_VERSION = 3
+CONFIG_VERSION = 4
 UPDATE_CHECK_INTERVAL_MINUTES = 30
 MIGRATIONS: dict[int, Callable[[dict], dict]] = {1: lambda data: {"diarization_backend": "auto", **data},
-                                                 2: lambda data: {"custom_models": [], **data}}
+                                                 2: lambda data: {"custom_models": [], **data},
+                                                 3: lambda data: {"queue_roots": [], **data}}
 
 
 def _check_backend(value: str) -> None:
     if value not in ("auto", "community", "legacy"):
         raise ValueError("is not a supported diarization backend")
+
+
+def _check_roots(value):
+    if not isinstance(value, list) or not all(isinstance(path, str) and Path(path).is_absolute() for path in value):
+        raise ValueError("queue roots must be absolute paths")
 
 
 @dataclass
@@ -54,6 +61,7 @@ class Config(settings.Fields):
     measured_device: str = ""            # what the test of the cards chose: "" not tested yet, "cpu", a card
     # the recorder's choices
     recordings_folder: str = ""          # "": a Scriba folder in the user's Music (gui/ui.py, recordings_folder)
+    queue_roots: list[str] = field(default_factory=list, metadata={"check": _check_roots})
     record_input: bool = True            # the microphone
     record_output: bool = True           # the computer's sound (the others in a call)
     input_device: str = ""               # "": chosen by the app (core/devices.py); else the device's id
@@ -61,6 +69,13 @@ class Config(settings.Fields):
     follow_call_mute: bool = True        # Windows 11: the microphone's speech not transcribed while muted in the call
     call_stop_minutes: int = 5          # 0: give the prompt without automatic stopping
     teams_names: bool = True             # Windows: propose names from observed Teams speaker borders
+
+    def remember_queue_root(self, root):
+        path = str(Path(root).absolute())
+        if path in self.queue_roots:
+            return False
+        self.queue_roots = [*self.queue_roots, path]
+        return True
 
     def term_file_list(self) -> list[str]:
         """The files of terms, in their order, each once."""

@@ -50,6 +50,11 @@
   </requires>
 
   <releases>
+    <release version="0.1.23" date="2026-12-15" type="stable">
+      <description>
+        <p>A Meetings list shows every meeting and what it needs, recording can start again while the previous one is finished, transcriptions can be queued, and the trim control shows and plays the waveform.</p>
+      </description>
+    </release>
     <release version="0.1.22" date="2026-12-15" type="stable">
       <description>
         <p>With nothing to propose cutting, the whole recording is kept without asking, so finishing no longer stops on that question.</p>

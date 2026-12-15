@@ -500,7 +500,12 @@ class Recorder:
                 self._add(self.plan.input, "me", 0.0)
             for output in self.plan.outputs:
                 self._add(output, "others", 0.0)
-            if self._pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+            outcome = self._pipeline.set_state(Gst.State.PLAYING)
+            if outcome == Gst.StateChangeReturn.ASYNC:
+                outcome, state, _pending = self._pipeline.get_state(int(STOP_WAIT * Gst.SECOND))
+                if state != Gst.State.PLAYING:
+                    outcome = Gst.StateChangeReturn.FAILURE
+            if outcome == Gst.StateChangeReturn.FAILURE:
                 detail = self._first_error()
                 raise Failure(_("The recording could not start: {reason}").format(reason=detail or "GStreamer"),
                               detail)
@@ -821,6 +826,7 @@ class Recorder:
                 take.teams_people = self._teams_people
                 take.teams_peer = peer
                 take.call_source = self._call_source
+            self.journal.auto_finish = True
             self._save_locked("finishing:closing")
         self._state = "failed" if self._error and self._state == "failed" else "stopped"
 

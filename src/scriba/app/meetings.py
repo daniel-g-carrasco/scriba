@@ -1,19 +1,24 @@
-"""Reading and editing saved meetings, shared by the command-line commands."""
+"""The meeting library, shared by the window and the command-line commands."""
 
 from __future__ import annotations
 
 import datetime
 import re
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from scriba.app import config, interface_languages, jobs, meeting_folders
+from scriba import APP_NAME
+from scriba.app import config, interface_languages, jobs, meeting_folders, recovery, transcript_queue
 from scriba.app.engines import ffmpeg
 from scriba.app.task import Failure
-from scriba.core import speakers, timeline
+from scriba.core import meeting_state, speakers, timeline
 from scriba.data import edits, session
 from scriba.i18n import _
+
+if TYPE_CHECKING:
+    from scriba.app.meeting_work import Work
 
 DATE_FORMAT = "%Y-%m-%d %H-%M-%S"
 DATE_PATTERN = re.compile(meeting_folders.DATE)
@@ -28,7 +33,7 @@ def default_folder(cfg: config.Config) -> Path:
         music = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC)
     except ImportError:
         music = None
-    return (Path(music) if music else Path.home() / "Music") / "Scriba"
+    return (Path(music) if music else Path.home() / "Music") / APP_NAME
 
 
 def _dated(text: str) -> datetime.datetime | None:
@@ -48,6 +53,25 @@ class Meeting:
     date: datetime.datetime
     title: str
     duration: float
+    journal: recovery.Journal | None = None
+    capture: Capture | None = None
+    work: Work | None = None
+    queued: bool = False
+    transcription: transcript_queue.Transcription | None = None
+    position: int = 0
+
+    @property
+    def state(self) -> meeting_state.State:
+        audio_work = self.work is not None and self.work.estimate is not None
+        pending = self.transcription is not None and self.transcription.pending
+        return meeting_state.describe(
+            recording=self.capture is not None, finishing=self.capture is not None and self.capture.finishing,
+            refining=audio_work and not self.queued, finish_queued=audio_work and self.queued,
+            choice=bool(self.journal and self.journal.proposal),
+            recoverable=self.journal is not None, unavailable=bool(self.journal and self.journal.problem),
+            transcribed=self.path is not None,
+            transcription_queued=pending, transcription_failed=pending and bool(self.transcription.problem),
+            transcribing=pending and self.work is not None and not self.queued and not audio_work)
 
     def open(self) -> jobs.Result:
         if self.path is None:
@@ -61,7 +85,13 @@ class Meeting:
                 "names": dict(result.names) if result else {}, "path": jobs.full_path(self.folder)}
 
 
-def _meeting(folder: Path, path: Path | None, source: Path | None = None) -> Meeting:
+@dataclass(frozen=True)
+class Capture:
+    journal: recovery.Journal
+    finishing: bool = False
+
+
+def _meeting(folder: Path, path: Path | None, source: Path | None = None, *, probe=True) -> Meeting:
     stored = session.load(path) if path is not None else None
     state = meeting_folders.read(folder)
     when = _dated(folder.name) or (_dated(source.stem) if source else None)
@@ -76,7 +106,7 @@ def _meeting(folder: Path, path: Path | None, source: Path | None = None) -> Mee
     if not isinstance(title, str) or not title:
         title = folder.name[len(when.strftime(DATE_FORMAT)):].strip() if _dated(folder.name) else folder.name
     duration = stored.duration if stored else 0.0
-    if stored is None and source:
+    if stored is None and source and probe:
         try:
             media = ffmpeg.probe(source)
             duration = media.duration
@@ -105,7 +135,7 @@ def _sessions(folder: Path, nested: bool) -> list[Path]:
     return sorted(found, key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
 
 
-def in_folder(folder: Path, source: Path | None = None) -> Meeting | None:
+def in_folder(folder: Path, source: Path | None = None, *, probe=True) -> Meeting | None:
     folder = folder.resolve()
     possible = _sessions(folder, nested=True)
     recordings = sorted(p for p in folder.glob("*.mka") if p.is_file() and not p.is_symlink())
@@ -116,23 +146,79 @@ def in_folder(folder: Path, source: Path | None = None) -> Meeting | None:
     if source is None and recordings:
         preferred = Path(session.load(path).source).name if path is not None else ""
         source = next((p for p in recordings if p.name == preferred), recordings[0])
-    return _meeting(folder, path, source) if path is not None or source is not None else None
+    return _meeting(folder, path, source, probe=probe) if path is not None or source is not None else None
 
 
-def list_meetings(root: Path) -> list[Meeting]:
+def list_meetings(root: Path, *, probe=True) -> list[Meeting]:
     if not root.is_dir():
         return []
     meetings = []
     for path in root.iterdir():
         if path.is_dir() and not path.is_symlink() and not path.name.startswith("."):
-            found = in_folder(path)
+            found = in_folder(path, probe=probe)
         elif path.suffix.lower() == ".mka" and path.is_file() and not path.is_symlink():
-            found = in_folder(root, path.resolve())
+            found = in_folder(root, path.resolve(), probe=probe)
         else:
             continue
         if found is not None:
             meetings.append(found)
-    return sorted(meetings, key=lambda item: (item.date, item.title.casefold(), str(item.folder)))
+    return sorted(meetings, key=_order)
+
+
+def _order(item: Meeting):
+    return item.date, item.title.casefold(), str(item.folder)
+
+
+def catalogue(root: Path, *, capture: Capture | None = None, running=None, waiting=(), previous_roots=()) -> list[Meeting]:
+    """Include incomplete recordings without probing any media."""
+    root = root.resolve()
+    saved = list_meetings(root, probe=False)
+    by_folder = {item.folder: item for item in saved if item.folder != root}
+    roots = dict.fromkeys((root, *(Path(path).resolve() for path in previous_roots)))
+    works = {job.journal.meeting_id: job for job in (*waiting, running)
+             if job is not None and job.journal is not None}
+    current = capture.journal if capture is not None else None
+    local = [job.journal for job in works.values()]
+    if current is not None:
+        local.append(current)
+    owned_paths = {journal.path for journal in local}
+    journals = {item.meeting_id: item for location in roots
+                for item in recovery.pending(location, include_unavailable=True) if item.path not in owned_paths}
+    journals.update((journal.meeting_id, journal) for journal in local)
+    active = []
+    for journal in journals.values():
+        item = by_folder.pop(journal.folder, None)
+        if item is None:
+            item = _meeting(journal.folder, None, probe=False)
+            item = replace(item, date=journal.when, duration=journal.summary[0])
+        work = works.get(journal.meeting_id)
+        active.append(replace(item, journal=journal, capture=capture if journal is current else None,
+                              work=work, queued=work is not None and work is not running))
+    transcripts = [entry for location in roots for entry in transcript_queue.catalogue(location)
+                   if location == root or entry.pending]
+    transcript_work = {job.transcript.id: job for job in (*waiting, running)
+                       if job is not None and job.transcript is not None}
+    position = 0
+    for entry in sorted(transcripts, key=lambda task: (task.order, task.id)):
+        if not entry.pending and (entry.published is None or not entry.published.is_file()):
+            continue
+        folder = entry.journal.folder
+        work = transcript_work.get(entry.id)
+        queued = entry.pending and (work is None or work is not running)
+        position += int(queued and not entry.problem)
+        index = next((i for i, item in enumerate(active) if item.folder == folder), None)
+        item = active[index] if index is not None else by_folder.pop(folder, None)
+        if item is None:
+            item = _meeting(folder, entry.published, entry.request.source, probe=False)
+        item = replace(item, transcription=entry, source=entry.request.source, path=entry.published or item.path,
+                       work=item.work or work, queued=item.queued or queued, position=position if queued else 0)
+        if index is None:
+            active.append(item)
+        else:
+            active[index] = item
+    managed_sources = {task.request.source for task in transcripts}
+    loose = (item for item in saved if item.folder == root and item.source not in managed_sources)
+    return sorted([*active, *by_folder.values(), *loose], key=_order, reverse=True)
 
 
 def resolve(query: str, root: Path) -> Meeting:

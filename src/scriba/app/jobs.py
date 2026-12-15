@@ -138,6 +138,8 @@ class Request:
     # video): with `out` None the files go in a folder of its own there,
     # with a link to the file (home_folder, link_to); None: output_folder
     home: Path | None = None
+    queue_job: str = ""
+    audio_revision: tuple[int, ...] = ()
 
 
 class Progress:
@@ -1120,6 +1122,9 @@ def _save_session(result: Result, request: Request) -> Path:
                "diarization": result.diarization, "voice_centroids": result.voice_centroids}
     if request.tracks:
         options["tracks"] = [{"index": t.index, "role": t.role, "title": t.title} for t in request.tracks]
+    if request.queue_job:
+        options["queue_job"] = request.queue_job
+        options["audio_revision"] = list(request.audio_revision)
     if result.voice_fingerprints:
         options["voice_fingerprints"] = result.voice_fingerprints
     if result.teams_peer:

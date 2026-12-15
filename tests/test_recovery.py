@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import _setup  # noqa: F401
 
-from scriba.app import finishing, recording, recovery
+from scriba.app import cuts, finishing, recording, recovery
 from scriba.app.engines import ffmpeg
 from test_recording import flac
 
@@ -141,28 +141,46 @@ class RecoveryTest(unittest.TestCase):
     def test_stop_offers_the_choice_after_a_verified_join_and_keeps_the_whole_recording(self):
         journal, take = self.call_recording()
 
-        def choose(interval, cancelled, duration, call):
-            self.assertAlmostEqual(duration, 90, delta=.2)
-            self.assertEqual(call, interval)
-            self.assertEqual(interval, (12, 32))
-            state = journal.read()
-            self.assertEqual(state["phase"], "finishing:waiting")
-            self.assertAlmostEqual(ffmpeg.probe(journal.verified_join(state)).duration, 90, delta=.2)
-            return False
-
-        result = recovery.finalize(journal, [take], elapsed=90, choose=choose)
+        waiting = recovery.finalize(journal, [take], elapsed=90, offer_cut=True)
+        proposal = waiting.proposal
+        self.assertAlmostEqual(proposal.duration, 90, delta=.2)
+        self.assertEqual(proposal.call, (12, 32))
+        self.assertEqual(proposal.interval, (12, 32))
+        self.assertEqual(journal.read()["phase"], "finishing:waiting")
+        self.assertTrue(recovery.answer_choice(journal, proposal, (0, proposal.duration)))
+        self.assertFalse(recovery.answer_choice(journal, proposal, proposal.interval))
+        result = recovery.resume(journal, offer_cut=True)
         self.assertAlmostEqual(ffmpeg.probe(result.recording).duration, 90, delta=.2)
         self.assertIsNotNone(result.together)
         self.assertTrue(journal.read()["choice_done"])
+
+    def test_choice_releases_the_worker_and_timeout_after_restart_keeps_the_call(self):
+        journal, take = self.call_recording()
+        with patch.object(finishing, "wall_time", return_value=1000):
+            waiting = recovery.finalize(journal, [take], elapsed=90, offer_cut=True)
+            self.assertTrue(waiting.pending)
+            self.assertIsNone(waiting.together)
+            item, = recovery.pending(self.root)
+            self.assertEqual(item.proposal.interval, (12, 32))
+            self.assertEqual(item.proposal.left(), 120)
+            self.assertEqual(recovery.resume(item, offer_cut=True).recording, waiting.recording)
+            self.assertEqual(item.proposal.left(), 120)
+
+        with patch.object(finishing, "wall_time", return_value=1120):
+            self.assertFalse(recovery.answer_choice(item, item.proposal, (0, item.proposal.duration)))
+            finished = recovery.resume(item, offer_cut=True)
+        self.assertAlmostEqual(ffmpeg.probe(finished.recording).duration, 20, delta=.2)
+        cut = cuts.inspect(finished.recording, ffmpeg.probe(finished.recording))
+        wider = cuts.change(finished.recording, 5, 40)
+        self.assertTrue(cut.original.is_file())
+        self.assertAlmostEqual(ffmpeg.probe(wider).duration, 35, delta=.2)
 
     def test_nothing_to_cut_is_not_asked_and_the_whole_recording_is_kept(self):
         flac(self.path, 90, .3)
         take = recording.Take("me-1", "me", "Mic", self.path, -10)
         journal = recovery.Journal(self.folder, self.stem)
-        asked = []
-        result = recovery.finalize(journal, [take], elapsed=90,
-                                   choose=lambda *args: asked.append(args) or True)
-        self.assertEqual(asked, [])
+        result = recovery.finalize(journal, [take], elapsed=90, offer_cut=True)
+        self.assertIsNone(result.proposal)
         self.assertAlmostEqual(ffmpeg.probe(result.recording).duration, 90, delta=.2)
         self.assertIsNotNone(result.together)
         self.assertFalse(recovery.pending(self.root))
@@ -180,12 +198,11 @@ class RecoveryTest(unittest.TestCase):
         take.path.unlink()
         item, = recovery.pending(self.root)
 
-        def choose(interval, cancelled, duration, call):
-            self.assertEqual(interval, (12, 32))
-            self.assertEqual(journal.verified_join(journal.read()), joined)
-            return True
-
-        result = recovery.resume(item, choose=choose)
+        waiting = recovery.resume(item, offer_cut=True)
+        self.assertEqual(waiting.recording, joined)
+        self.assertEqual(waiting.proposal.interval, (12, 32))
+        self.assertTrue(recovery.answer_choice(item, waiting.proposal, (12, 32)))
+        result = recovery.resume(item, offer_cut=True)
         media = ffmpeg.probe(result.recording)
         self.assertAlmostEqual(media.duration, 20, delta=.2)
         self.assertEqual(media.teams_people, 8)
@@ -212,19 +229,15 @@ class RecoveryTest(unittest.TestCase):
         out = recording.Take("out", "others", "Out", flac(self.folder / "out.flac", 90, .3, 660), -10)
         steps = []
 
-        def timeout(interval, cancelled, duration, call):
-            now = [0]
-            choice = finishing.CallChoice(interval, duration=duration, call=call, timer=lambda: now[0])
-            self.assertTrue(choice.select((13, 31)))
-            now[0] += 120
-            return choice.interval if choice.wait(cancelled) else None
-
-        result = recovery.finalize(journal, [take, out], threading.Event(), steps.append, elapsed=90, choose=timeout)
-        self.assertEqual(steps, [recording.JOINING, recording.WAITING, recording.TRIMMING,
+        with patch.object(finishing, "wall_time", return_value=0):
+            recovery.finalize(journal, [take, out], threading.Event(), steps.append, elapsed=90, offer_cut=True)
+        with patch.object(finishing, "wall_time", return_value=120):
+            result = recovery.resume(journal, progress=steps.append, offer_cut=True)
+        self.assertEqual(steps, [recording.JOINING, recording.WAITING, recording.WAITING, recording.TRIMMING,
                                  recording.CLEANING, recording.MIXING])
         self.assertEqual([track.role for track in ffmpeg.probe(result.recording).roles], ["me", "others"])
-        self.assertAlmostEqual(ffmpeg.probe(result.together).duration, 18, delta=.2)
-        self.assertEqual(journal.read()["excerpt"], [13, 31])
+        self.assertAlmostEqual(ffmpeg.probe(result.together).duration, 20, delta=.2)
+        self.assertEqual(journal.read()["excerpt"], [12, 32])
         self.assertFalse(recovery.pending(self.root))
 
     def call_recording(self):

@@ -13,9 +13,10 @@ from unittest import mock
 import _setup
 
 Gtk, _Adw = _setup.gtk_or_skip()
-from scriba.app import recording  # noqa: E402
+from scriba.app import recording, recovery  # noqa: E402
 from scriba.app.config import Config  # noqa: E402
 from scriba.app.paths import Paths  # noqa: E402
+from scriba.app.meeting_work import MeetingWork  # noqa: E402
 from scriba.app.task import Failure  # noqa: E402
 from scriba.core import devices, echo, levels  # noqa: E402
 from scriba.gui import ui  # noqa: E402
@@ -50,6 +51,7 @@ class Recorder:
         self.takes = []
         self.stops = 0
         self.switched = []
+        self.journal = recovery.Journal(self.folder, self.stem)
 
     def switch(self, role, on):
         self.switched.append((role, on))
@@ -64,11 +66,19 @@ class Recorder:
         path = self.folder / (self.stem + "_mic.flac")
         path.write_bytes(b"the original recording")
         self.takes = [recording.Take("me-1", "me", "Test microphone", path)]
+        self.journal.save("recording", self.takes, 1)
         self.state = "recording"
 
     def stop(self):
         self.stops += 1
+        self.backend.close_entered.set()
+        if not self.backend.close_release.wait(3):
+            raise TimeoutError("the test capture was not released")
+        if self.backend.close_error is not None:
+            raise self.backend.close_error
         self.state = "stopped"
+        self.journal.auto_finish = True
+        self.journal.save("finishing:closing", self.takes, 1)
         return self.takes
 
     def snapshot(self):
@@ -79,6 +89,10 @@ class Backend:
     def __init__(self):
         self.start_entered = threading.Event()
         self.finish_entered = threading.Event()
+        self.close_entered = threading.Event()
+        self.close_release = threading.Event()
+        self.close_release.set()
+        self.close_error = None
         self.start_release = threading.Event()
         self.finish_release = threading.Event()
         self.monitor_release = threading.Event()
@@ -104,7 +118,7 @@ class Backend:
         return recorder
 
     def finish(self, takes, folder, stem, cancelled=None, progress=None, *, elapsed=0.0, mix_progress=None,
-               fraction=None, journal=None, choose=None):
+               fraction=None, journal=None, offer_cut=False):
         self.finishes += 1
         if progress is not None:
             progress(recording.JOINING)
@@ -128,10 +142,15 @@ class RecordLifecycleTest(unittest.TestCase):
                                    closing=False, installing=False, save_config=lambda: None,
                                    block_exit=self.block_exit)
         self.window = SimpleNamespace(app=self.app, backend=self.backend, toast=self.messages.append,
-                                      recorded=self.opened.append, page_changed=lambda: None,
+                                      recorded=self.opened.append, page_changed=self.drive,
+                                      work=MeetingWork(self.folder / "state"),
+                                      on_screen=lambda: False,
                                       views=SimpleNamespace(get_visible_child_name=lambda: "record"))
         self.page = RecordPage(self.window)
         self.addCleanup(self.clean_workers)
+
+    def drive(self):
+        ui.drive_meeting_work(self.window.work, blocked=self.app.closing, changed=self.drive)
 
     def block_exit(self, error):
         self.blocked.append(error)
@@ -141,6 +160,7 @@ class RecordLifecycleTest(unittest.TestCase):
         self.backend.monitor_release.set()
         self.backend.start_release.set()
         self.backend.finish_release.set()
+        self.backend.close_release.set()
         self.app.closing = True
         _setup.spin(lambda: not self.page._starting, 3)
         if self.page.recorder is not None and not self.page._stopping:
@@ -284,32 +304,32 @@ class RecordLifecycleTest(unittest.TestCase):
             self.assertEqual(sum(c.args[:2] == (toasts._notifier, call_notifications._NOTIFIER_HIDE)
                                  for c in native.call_args_list), 2)
 
-    def test_quit_during_start_stops_and_finalizes_once_before_success_callback(self):
+    def test_quit_during_start_saves_the_checkpoint_once_before_success_callback(self):
         self.backend.start_release.clear()
-        self.backend.finish_release.clear()
+        self.backend.close_release.clear()
         recorder = self.begin(wait=False)
         completed = []
         self.app.closing = True
         self.page.stop(then=lambda: completed.append("saved"))
         self.page.stop(then=lambda: completed.append("duplicate"))
         self.backend.start_release.set()
-        self.assertTrue(_setup.spin(self.backend.finish_entered.is_set, 1))
+        self.assertTrue(_setup.spin(self.backend.close_entered.is_set, 1))
         self.assertEqual(completed, [])
         self.assertTrue(self.page.busy)
         self.assertGreater(ui.activities.active_count, 0)
-        self.backend.finish_release.set()
+        self.backend.close_release.set()
         self.complete()
         self.assertEqual(completed, ["saved"])
         self.assertEqual(recorder.stops, 1)
-        self.assertEqual(self.backend.finishes, 1)
-        self.assertTrue((recorder.folder / (recorder.stem + ".mka")).is_file())
+        self.assertEqual(self.backend.finishes, 0)
+        self.assertTrue(recorder.journal.read()["auto_finish"])
         self.assertEqual(len(self.backend.monitors), 1)
         self.assertEqual(self.opened, [])
 
     def test_finalization_failure_blocks_exit_and_keeps_original_tracks_without_success_callback(self):
         recorder = self.begin()
         self.app.closing = True
-        failure = self.backend.finish_error = OSError("disk full")
+        failure = self.backend.close_error = OSError("disk full")
         completed = []
         with contextlib.redirect_stderr(io.StringIO()) as stderr:
             self.page.stop(then=lambda: completed.append("saved"))
@@ -400,31 +420,43 @@ class RecordLifecycleTest(unittest.TestCase):
         self.assertIsNone(self.page.monitor)
         self.assertEqual(len(self.backend.monitors), 1)
 
-    def test_repeated_stop_while_finalizing_keeps_one_worker_and_the_first_success_callback(self):
+    def test_repeated_stop_while_closing_keeps_one_worker_and_the_first_success_callback(self):
         recorder = self.begin()
-        self.backend.finish_release.clear()
+        self.backend.close_release.clear()
         self.app.closing = True
         completed = []
         self.page.stop(then=lambda: completed.append("first"))
-        self.assertTrue(_setup.spin(self.backend.finish_entered.is_set))
+        self.assertTrue(_setup.spin(self.backend.close_entered.is_set))
         self.page.stop(then=lambda: completed.append("second"))
-        self.backend.finish_release.set()
+        self.backend.close_release.set()
         self.complete()
         self.assertEqual(completed, ["first"])
         self.assertEqual(recorder.stops, 1)
-        self.assertEqual(self.backend.finishes, 1)
+        self.assertEqual(self.backend.finishes, 0)
 
-    def test_after_the_stop_the_page_names_the_finishing_step_and_offers_no_second_stop(self):
+    def test_a_second_recording_starts_while_the_first_is_finishing_and_ignores_its_call_end(self):
         recorder = self.begin()
+        self.app.notify_call_ended = lambda *_: None
+        recorder.continue_after_call = mock.Mock(return_value=True)
+        self.page._show_call_end(replace(recorder.snapshot(), call_ended=1, call_prompt=True, call_remaining=2))
+        late_stop = self.page.call_action
         self.backend.finish_release.clear()
         self.page.stop()
         self.assertTrue(_setup.spin(self.backend.finish_entered.is_set))
-        self.page._show_status(recorder.snapshot())
-        self.assertIn("joining the tracks", self.page.finish_step.get_label())
-        self.assertFalse(self.page.stop_button.get_sensitive())
-        self.assertFalse(self.page.pause_button.get_sensitive())
-        self.assertTrue(self.page.skip_finish.get_visible())
+        self.assertFalse(self.page.busy)
+        self.assertEqual(self.window.work.active.estimate.snapshot().step, recording.JOINING)
+        self.assertTrue(_setup.spin(self.page.record_button.get_sensitive))
+        self.page.start()
+        self.assertTrue(_setup.spin(lambda: self.page.recorder is not None))
+        second = self.page.recorder
+        self.assertIsNot(second, recorder)
+        late_stop(True)
+        self.assertEqual(second.stops, 0)
         self.backend.finish_release.set()
+        self.assertTrue(_setup.spin(lambda: not self.window.work.busy))
+        self.assertIs(self.page.recorder, second)
+        self.assertEqual(second.stops, 0)
+        self.page.stop()
         self.complete()
         self.assertEqual(recorder.stops, 1)
 
@@ -469,19 +501,17 @@ class RecordLifecycleTest(unittest.TestCase):
         self.assertEqual(self.app.cfg.recordings_folder, previous)
         self.assertFalse(Path(previous).exists())
 
-    def test_degraded_success_keeps_its_result_and_notes_without_blocking_exit(self):
+    def test_degraded_finishing_reports_its_notes_and_keeps_the_audio(self):
         recorder = self.begin()
         self.backend.notes = ["The listening mix could not be made; the original is kept."]
-        self.app.closing = True
         completed = []
-        with contextlib.redirect_stderr(io.StringIO()) as stderr:
-            self.page.stop(then=lambda: completed.append(True))
-            self.complete()
+        self.page.stop(then=lambda: completed.append(True))
+        self.complete()
         self.assertEqual(completed, [True])
         self.assertEqual(self.blocked, [])
         self.assertTrue(self.page.last_finished.recording.is_file())
         self.assertEqual(self.page.last_finished.notes, self.backend.notes)
-        self.assertIn(self.backend.notes[0], stderr.getvalue())
+        self.assertEqual(self.opened[-1].notes, self.backend.notes)
         self.assertTrue(all(take.path.is_file() for take in recorder.takes))
 
     def test_a_hidden_recording_error_notifies_once_and_keeps_a_reopen_action(self):
@@ -505,7 +535,7 @@ class RecordLifecycleTest(unittest.TestCase):
     def test_finalization_error_remains_available_to_the_tray_after_exit_is_blocked(self):
         self.begin()
         self.app.closing = True
-        self.backend.finish_error = OSError("disk full")
+        self.backend.close_error = OSError("disk full")
         with contextlib.redirect_stderr(io.StringIO()):
             self.page.stop()
             self.complete()
@@ -530,7 +560,7 @@ class RecordLifecycleTest(unittest.TestCase):
         self.app.notify = lambda *_args, **_kwargs: notices.append(True)
         self.begin()
         self.app.closing = True
-        failure = self.backend.finish_error = OSError("disk full")
+        failure = self.backend.close_error = OSError("disk full")
         with contextlib.redirect_stderr(io.StringIO()):
             self.page.stop()
             self.complete()

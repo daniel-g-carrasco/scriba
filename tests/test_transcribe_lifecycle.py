@@ -15,8 +15,10 @@ from gi.repository import GLib  # noqa: E402
 
 import fake_engines  # noqa: E402
 from scriba.app.config import Config  # noqa: E402
+from scriba.app.meeting_work import MeetingWork  # noqa: E402
 from scriba.app.model_downloads import ModelDownloads  # noqa: E402
 from scriba.app.task import Failure  # noqa: E402
+from scriba.app import transcript_queue  # noqa: E402
 from scriba.gui import ui  # noqa: E402
 from scriba.gui.cards import CardTest  # noqa: E402
 from scriba.gui.transcribe import TranscribePage  # noqa: E402
@@ -24,7 +26,7 @@ from scriba.gui.transcribe import TranscribePage  # noqa: E402
 
 class Coordinator:
     def __init__(self, backend, folder):
-        self.cfg = Config(measured_device="cpu", output_folder=str(folder))
+        self.cfg = Config(measured_device="cpu", output_folder=str(folder), recordings_folder=str(folder / "meetings"))
         self.closing = self.installing = False
         self.saved = 0
         self.errors = []
@@ -34,7 +36,7 @@ class Coordinator:
     @property
     def work_busy(self):
         page = getattr(self.window, "page", None)
-        return bool(page and page.busy)
+        return bool(page and (page.busy or self.window.work.busy))
 
     def save_config(self):
         self.saved += 1
@@ -53,11 +55,15 @@ class Window:
         app.window = self
         self.messages, self.results = [], []
         self.changes = 0
+        self.work = MeetingWork(backend.models_dir.parent / "state")
         self.cards = CardTest(app, backend)
+        self.cards.connect("changed", lambda *_: self.page_changed())
         self.page = TranscribePage(self)
 
     def page_changed(self):
         self.changes += 1
+        ui.drive_meeting_work(self.work, blocked=self.app.closing or self.cards.running is not None,
+                              changed=self.page_changed)
 
     def toast(self, message):
         self.messages.append(message)
@@ -86,6 +92,7 @@ class TranscribeLifecycleTest(unittest.TestCase):
     def clean_up(self):
         self.app.closing = True
         self.page.stop_all()
+        self.window.work.suspend()
         self.app.downloads.shutdown()
         self.assertTrue(_setup.spin(lambda: ui.activities.active_count == 0))
 
@@ -181,17 +188,17 @@ class TranscribeLifecycleTest(unittest.TestCase):
         self.page.open(str(self.source))
         self.assertTrue(_setup.spin(lambda: self.page.media is not None))
 
-        def work(_request, _progress, _cancelled):
+        def work(request, _progress, _cancelled):
             entered.set()
             if not release.wait(3):
                 raise TimeoutError("transcription not released")
-            return object()
+            return fake_engines.made_result(self.folder, request.source, [])
 
         self.backend.runner = work
         with mock.patch.object(self.page, "_tell") as notify, \
                 mock.patch.object(self.window.cards, "start_if_needed") as restart:
             self.page.start()
-            self.assertTrue(entered.wait(3))
+            self.assertTrue(_setup.spin(entered.is_set, 3))
             self.app.closing = True
             self.page.stop_all()
             release.set()
@@ -205,12 +212,23 @@ class TranscribeLifecycleTest(unittest.TestCase):
     def test_failure_during_shutdown_is_reported_and_blocks_silent_exit(self):
         self.page.open(str(self.source))
         self.assertTrue(_setup.spin(lambda: self.page.media is not None))
-        progress, cancel = object(), threading.Event()
-        self.page.job = (progress, cancel, 0, 0, self.page.request())
-        self.app.closing = True
+        entered, release = self.barrier()
         error = Failure("the transcript could not be saved", "disk full")
+
+        def fail(*_args):
+            entered.set()
+            if not release.wait(3):
+                raise TimeoutError("transcription not released")
+            raise error
+
+        self.backend.runner = fail
         with contextlib.redirect_stderr(io.StringIO()):
-            self.page._finished(progress, None, error)
+            self.page.start()
+            self.assertTrue(_setup.spin(entered.is_set))
+            self.app.closing = True
+            self.page.stop_all()
+            release.set()
+            self.assertTrue(_setup.spin(lambda: not ui.activities.active_count))
         self.assertFalse(self.page.busy)
         self.assertEqual(self.app.errors, [error])
         self.assertEqual(self.window.results, [])
@@ -257,21 +275,22 @@ class TranscribeLifecycleTest(unittest.TestCase):
             self.page.start()
             self.page.start()  # a repeated click cannot queue another job
             self.assertTrue(self.page.busy)
-            self.assertIsNone(self.page.job)
+            self.assertTrue(_setup.spin(lambda: self.page.job is not None))
+            self.assertIsNone(self.window.work.active)
             release.set()
             self.assertTrue(_setup.spin(lambda: len(self.window.results) == 1))
         self.assertEqual(order, ["gpu finished", "transcription started"])
 
-    def test_closing_discards_transcription_waiting_for_gpu_cleanup(self):
-        self._pending_start_is_discarded("close")
+    def test_closing_keeps_transcription_waiting_for_gpu_cleanup(self):
+        self._waits_for_gpu("close")
 
-    def test_new_source_discards_transcription_waiting_for_gpu_cleanup(self):
-        self._pending_start_is_discarded("source")
+    def test_new_source_keeps_transcription_waiting_for_gpu_cleanup(self):
+        self._waits_for_gpu("source")
 
     def test_cancel_discards_transcription_waiting_for_gpu_cleanup(self):
-        self._pending_start_is_discarded("cancel")
+        self._waits_for_gpu("cancel")
 
-    def _pending_start_is_discarded(self, action):
+    def _waits_for_gpu(self, action):
         entered, release = self.barrier()
         started = []
         self.page.open(str(self.source))
@@ -283,11 +302,13 @@ class TranscribeLifecycleTest(unittest.TestCase):
                 raise TimeoutError("GPU cleanup not released")
             return self.backend.choice
 
-        self.backend.runner = lambda *_: started.append(True) or object()
+        self.backend.runner = lambda req, *_: started.append(req.source) or fake_engines.made_result(
+            self.folder, req.source, [])
         with mock.patch.object(self.backend, "try_devices", side_effect=gpu):
             self.window.cards.start()
             self.assertTrue(entered.wait(3))
             self.page.start()
+            self.assertTrue(_setup.spin(lambda: self.page.job is not None))
             if action == "close":
                 self.app.closing = True
                 self.page.stop_all()
@@ -300,5 +321,7 @@ class TranscribeLifecycleTest(unittest.TestCase):
                 self.page.cancel()
             release.set()
             self.assertTrue(_setup.spin(lambda: ui.activities.active_count == 0))
-        self.assertEqual(started, [])
+        self.assertEqual(started, [self.source] if action == "source" else [])
+        entries = transcript_queue.catalogue(Path(self.app.cfg.recordings_folder))
+        self.assertEqual([entry.pending for entry in entries], {"close": [True], "source": [False], "cancel": []}[action])
         self.assertFalse(self.page.busy)

@@ -16,9 +16,6 @@ class Selection:
     def interval(self) -> tuple[float, float]:
         return self.start, self.end
 
-    def position(self, edge: str, width: float) -> float:
-        return getattr(self, edge) * width / self.duration if self.duration > 0 else 0.0
-
     def move(self, edge: str, seconds: float) -> None:
         if not math.isfinite(seconds):
             return
@@ -27,6 +24,3 @@ class Selection:
             self.start = max(0.0, min(seconds, self.end - gap))
         else:
             self.end = min(self.duration, max(seconds, self.start + gap))
-
-    def step(self, edge: str, seconds: float) -> None:
-        self.move(edge, getattr(self, edge) + seconds)

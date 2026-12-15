@@ -25,6 +25,8 @@ import os
 import threading
 from collections import deque
 from collections.abc import Callable
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +38,31 @@ from scriba.data import files
 from scriba.i18n import _
 
 from . import audio
+
+_recording_threads = ContextVar("recording_threads", default=0)
+
+
+@contextmanager
+def background_recording_threads():
+    """Keep FFmpeg refinements small enough to share the machine with capture."""
+    token = _recording_threads.set(2)
+    try:
+        yield
+    finally:
+        _recording_threads.reset(token)
+
+
+def run(argv, **kwargs):
+    threads = _recording_threads.get()
+    if threads:
+        limit = str(threads)
+        args = [argv[0], "-filter_threads", limit, "-filter_complex_threads", limit]
+        for arg in argv[1:-1]:
+            if arg == "-i":
+                args.extend(("-threads", limit))
+            args.append(arg)
+        argv = [*args, "-threads", limit, argv[-1]]
+    return process.run(argv, **kwargs)
 
 FFMPEG_VARIABLE = f"{ENV_PREFIX}_FFMPEG"        # another ffmpeg (ffprobe is looked for next to it)
 # ISO 639-2, as Matroska wants a track's language
@@ -147,7 +174,7 @@ def decoded_seconds(source: str | os.PathLike, stream: int = 0, cancelled: threa
                 on_seconds(reached[0])
 
     try:
-        done = process.run([str(_need("ffmpeg")), "-nostdin", "-hide_banner", "-loglevel", "error", "-nostats",
+        done = run([str(_need("ffmpeg")), "-nostdin", "-hide_banner", "-loglevel", "error", "-nostats",
                             "-progress", "pipe:1", "-i", os.fspath(source), "-map", f"0:a:{stream}", "-f", "null",
                             "-"], on_stdout=heard, cancelled=cancelled)
     except OSError as e:
@@ -275,7 +302,7 @@ def decode(source: str | os.PathLike, dest: str | os.PathLike, duration: float =
             tell(progress, min(reached, duration), duration)
 
     try:
-        done = process.run(decode_arguments(str(_need("ffmpeg")), os.fspath(source), os.fspath(dest), start, length,
+        done = run(decode_arguments(str(_need("ffmpeg")), os.fspath(source), os.fspath(dest), start, length,
                                             stream, rate), on_stdout=heard, cancelled=cancelled)
     except OSError as e:
         raise Failure(_("ffmpeg could not be started."), str(e)) from e
@@ -308,7 +335,7 @@ def measure_loudness(source: str | os.PathLike, stream: int = 0,
             on_seconds(reached)
 
     try:
-        done = process.run(loudness_arguments(str(_need("ffmpeg")), os.fspath(source), stream, start=start, length=length),
+        done = run(loudness_arguments(str(_need("ffmpeg")), os.fspath(source), stream, start=start, length=length),
                            on_stdout=heard if on_seconds is not None else None,
                            on_stderr=lines.append, cancelled=cancelled)
     except OSError as e:
@@ -342,7 +369,7 @@ def subtitled_copy(video: str | os.PathLike, srt: str | os.PathLike, folder: str
     nothing behind."""
     tmp = files.temporary_name(folder, ".mkv")
     try:
-        done = process.run(subtitle_arguments(str(_need("ffmpeg")), os.fspath(video), os.fspath(srt), str(tmp),
+        done = run(subtitle_arguments(str(_need("ffmpeg")), os.fspath(video), os.fspath(srt), str(tmp),
                                               media.subtitle_tracks, language, _("Transcript")),
                            cancelled=cancelled)
         if done.returncode != 0:

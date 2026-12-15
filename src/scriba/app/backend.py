@@ -258,18 +258,18 @@ class Backend:
         return recorder.Recorder(plan, folder, stem)
 
     def finish(self, takes, folder: Path, stem: str, cancelled: threading.Event | None = None,
-               progress=None, *, elapsed=0.0, mix_progress=None, fraction=None, journal=None, choose=None):
+               progress=None, *, elapsed=0.0, mix_progress=None, fraction=None, journal=None, offer_cut=False):
         """The tracks made one file and a mix (app/recording.py, finish)."""
         from scriba.app import recording, recovery
         if journal is not None:
             return recovery.finalize(journal, takes, cancelled, progress,
-                                     elapsed=elapsed, mix_progress=mix_progress, fraction=fraction, choose=choose)
+                                     elapsed=elapsed, mix_progress=mix_progress, fraction=fraction, offer_cut=offer_cut)
         return recording.finish(takes, folder, stem, cancelled, progress, elapsed=elapsed,
                                 mix_progress=mix_progress, fraction=fraction)
 
-    def recover(self, journal, cancelled=None, progress=None, *, fraction=None, choose=None):
+    def recover(self, journal, cancelled=None, progress=None, *, fraction=None, offer_cut=False):
         from scriba.app import recovery
-        return recovery.resume(journal, cancelled, progress, fraction=fraction, choose=choose)
+        return recovery.resume(journal, cancelled, progress, fraction=fraction, offer_cut=offer_cut)
 
     def trim_tail(self, source, end, cancelled=None):
         from scriba.app import recording

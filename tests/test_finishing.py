@@ -1,12 +1,13 @@
 import unittest
-import threading
+from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import _setup  # noqa: F401
 
-from scriba.app.finishing import CallChoice, Estimate
-from scriba.app.task import Cancelled
+from scriba.app import finishing
+from scriba.app.finishing import CutProposal, Estimate
 
 
 class EstimateTest(unittest.TestCase):
@@ -38,27 +39,23 @@ class EstimateTest(unittest.TestCase):
             self.assertIn("joining", speed_file.read_text(encoding="utf-8"))
 
 
-class CallChoiceTest(unittest.TestCase):
+class CutProposalTest(unittest.TestCase):
     def test_whole_recording_answer_wins_before_the_deadline(self):
-        now = [8.0]
-        choice = CallChoice((10, 30), timer=lambda: now[0])
-        self.assertEqual(choice.left(), 120)
-        now[0] += 119
-        self.assertTrue(choice.answer(False))
-        self.assertFalse(choice.answer(True))
-        now[0] += 1
-        self.assertFalse(choice.wait(threading.Event()))
+        with patch.object(finishing, "wall_time", return_value=8):
+            choice = CutProposal.create((10, 30), 60, (10, 30))
+            self.assertEqual(choice.left(), 120)
+            self.assertIsNone(choice.selection())
+        with patch.object(finishing, "wall_time", return_value=127):
+            self.assertTrue(choice.accepts((0, 60)))
+            answered = replace(choice, answer=(0, 60))
+            self.assertFalse(answered.accepts((10, 30)))
+        with patch.object(finishing, "wall_time", return_value=128):
+            self.assertEqual(answered.selection(), (0, 60))
 
     def test_after_two_minutes_the_call_is_kept(self):
-        now = [8.0]
-        choice = CallChoice((10, 30), timer=lambda: now[0])
-        now[0] += 120
-        self.assertFalse(choice.answer(False))
-        self.assertTrue(choice.wait(threading.Event()))
-
-    def test_cancelling_leaves_the_answer_open_for_recovery(self):
-        choice = CallChoice((10, 30))
-        cancelled = threading.Event()
-        cancelled.set()
-        with self.assertRaises(Cancelled):
-            choice.wait(cancelled)
+        with patch.object(finishing, "wall_time", return_value=8):
+            choice = CutProposal.create((10, 30), 60, (10, 30))
+        loaded = CutProposal.load(asdict(choice))
+        with patch.object(finishing, "wall_time", return_value=128):
+            self.assertFalse(loaded.accepts((0, 60)))
+            self.assertEqual(loaded.selection(), (10, 30))

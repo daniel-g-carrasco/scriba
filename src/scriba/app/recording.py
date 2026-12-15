@@ -47,7 +47,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from scriba.app import process
 from scriba.app.log import complain
 from scriba.app.engines import ffmpeg
 from scriba.app.task import Cancelled, Failure, check
@@ -59,6 +58,7 @@ from scriba.i18n import _
 
 if TYPE_CHECKING:
     import numpy as np
+    from scriba.app.finishing import CutProposal
 
 DURATION_SLACK = 0.2        # seconds a track of the joined file may differ from its FLAC (a frame is 0.1 s)
 CAPTURE_CLOCK_SLACK = 2.0    # allow for final buffers and the independent recorder clock
@@ -111,7 +111,8 @@ class Finished:
     kept: list[Take] = field(default_factory=list)
     dropped: list[Take] = field(default_factory=list)       # silent outputs, left out
     notes: list[str] = field(default_factory=list)          # what the user should know, in words
-    pending: bool = False       # separate tracks still need to be joined
+    pending: bool = False       # another pass or a decision is needed
+    proposal: CutProposal | None = None
 
 
 @dataclass(frozen=True)
@@ -273,7 +274,7 @@ def spilled_arguments(argv: list[str], folder: Path) -> list[str]:
 def _run(argv: list[str], what: str, cancelled: threading.Event | None, *, on_stdout=None) -> None:
     with tempfile.TemporaryDirectory(prefix="scriba-metadata-") as work:
         try:
-            done = process.run(spilled_arguments(argv, Path(work)), cancelled=cancelled, on_stdout=on_stdout)
+            done = ffmpeg.run(spilled_arguments(argv, Path(work)), cancelled=cancelled, on_stdout=on_stdout)
         except OSError as e:
             complain("starting ffmpeg", e)
             raise Failure(_("ffmpeg could not be started."), str(e)) from e
@@ -743,7 +744,7 @@ def _on_joined_timeline(takes, joined, excerpt, cancelled):
 def finish(takes: list[Take], folder: Path, stem: str, cancelled: threading.Event | None = None,
            progress: Callable[[str], None] | None = None, *, elapsed: float = 0.0,
            mix_progress: MixProgress | None = None, fraction: Fraction | None = None,
-           journal=None, previous=None, joined: Path | None = None, choose=None) -> Finished:
+           journal=None, previous=None, joined: Path | None = None, offer_cut=False) -> Finished:
     """The recording made whole (see the module's docstring). Never raises
     for a failure to join or mix: the note says why. Cancellation before
     joining keeps the separate tracks and cancellation after joining
@@ -806,10 +807,13 @@ def finish(takes: list[Take], folder: Path, stem: str, cancelled: threading.Even
                 notes.append(_("{reason} The tracks are kept as separate files.").format(reason=e))
                 return Finished(first.path, None, kept, dropped, notes + off_notes(kept) + muted_notes(kept),
                                 pending=journal is not None)
-            if journal is not None and (choose is not None or call_range or excerpt):
+            if journal is not None and (offer_cut or call_range or excerpt or journal.proposal or journal.legacy_choice):
                 selecting = True
-                joined, excerpt = journal.keep_excerpt(joined, takes, elapsed, previous, choose, said, cancelled,
-                                                       retained=retained, cut=cut, call_range=call_range)
+                joined, excerpt, proposal = journal.keep_excerpt(
+                    joined, takes, elapsed, previous, offer_cut, said, cancelled,
+                    retained=retained, cut=cut, call_range=call_range)
+                if proposal is not None:
+                    return Finished(joined, None, kept, dropped, notes, pending=True, proposal=proposal)
                 selecting = False
             if excerpt or any(not take.path.is_file() for take in kept):
                 working = bounded = _on_joined_timeline(kept, joined, excerpt, cancelled)
@@ -850,7 +854,7 @@ def finish(takes: list[Take], folder: Path, stem: str, cancelled: threading.Even
         except Failure as e:
             notes.append(str(e))
             if journal is not None:
-                return Finished(joined, None, kept, dropped, notes)
+                return Finished(joined, None, kept, dropped, notes, pending=True)
         if journal is not None:
             journal.save("done", takes, elapsed, joined=joined, together=together, cut=cut, excerpt=excerpt)
         keep_work = False
@@ -860,6 +864,8 @@ def finish(takes: list[Take], folder: Path, stem: str, cancelled: threading.Even
             return Finished(first.path, None, kept, dropped, notes, pending=True)
         if selecting:
             notes.append(_("The complete recording is saved. You can choose what to keep when Scriba opens again."))
+            return Finished(joined, None, kept, dropped, notes, pending=True)
+        if journal is not None and journal.resumable:
             return Finished(joined, None, kept, dropped, notes, pending=True)
         notes.append(_("Listening copy skipped. You can create it from the recording."))
         if journal is not None:

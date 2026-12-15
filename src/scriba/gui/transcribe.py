@@ -29,14 +29,15 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from scriba import APP_NAME  # noqa: E402
-from scriba.app import call_people, cuts, jobs, meeting_folders  # noqa: E402
+from scriba.app import call_people, cuts, jobs, meeting_folders, transcript_queue  # noqa: E402
+from scriba.app.meeting_work import Work  # noqa: E402
 from scriba.app.task import Cancelled, Failure  # noqa: E402
 from scriba.core import estimate, speech_languages  # noqa: E402
 from scriba.data.timing import clock  # noqa: E402
 from scriba.i18n import _  # noqa: E402
 
 from .style_values import SPACE_XL  # noqa: E402
-from .trim_range import TrimRange  # noqa: E402
+from .trim_range import TrimRange, choose_trim  # noqa: E402
 from .ui import (choose_folder, documents_folder, escape, recordings_folder, report, run_in_thread,  # noqa: E402
                  show_qualities)
 
@@ -64,9 +65,11 @@ class TranscribePage(Adw.Bin):
         self.out_override: Path | None = None
         self._reading = 0                   # which reading of a file is the current one
         self._inspect_cancel: threading.Event | None = None
-        self._pending_start: tuple[Path, int] | None = None
+        self._submitting = False
+        self._discarding = set()
         self.cards = window.cards           # the test of the graphics cards (gui/cards.py)
         self.job = None                    # (progress, cancel, began, estimated, request) while working
+        self._work = None
         self._tick_id = 0
 
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
@@ -93,7 +96,7 @@ class TranscribePage(Adw.Bin):
 
     @property
     def busy(self) -> bool:
-        return self.job is not None or self._pending_start is not None
+        return self.job is not None or self._submitting
 
     # -- the states ------------------------------------------------------------------
 
@@ -134,6 +137,7 @@ class TranscribePage(Adw.Bin):
             self.refresh_estimate()
 
     def clear(self) -> None:
+        self._detach_job()
         """Back to the empty page, for a new recording."""
         self.cancel_inspection()
         self.source, self.media, self.out_override = None, None, None
@@ -162,12 +166,10 @@ class TranscribePage(Adw.Bin):
         self.cards.stop()
         # A failed recording/export can abort shutdown. Keep model updates
         # connected while the application still owns this page.
-        if self.job is not None:
-            self.job[1].set()
+        self._detach_job()
 
     def cancel_inspection(self) -> None:
         """Invalidate the reader before requesting termination of its subprocess."""
-        self._pending_start = None
         self._reading += 1
         if self._inspect_cancel is not None:
             self._inspect_cancel.set()
@@ -422,12 +424,9 @@ class TranscribePage(Adw.Bin):
         self.file_row.set_subtitle(facts + separator + jobs.full_path(new.parent))
         self._show_out()
 
-    def open(self, path: str) -> None:
+    def open(self, path: str, *, edit_trim=False) -> None:
         """A recording chosen, dropped or given on the command line."""
         if getattr(self.app, "closing", False):
-            return
-        if self.job is not None:
-            self.window.toast(_("A transcription is in progress: cancel it first."))
             return
         if self._trim_cancel is not None:
             self.window.toast(_("Trimming the recording…"))
@@ -436,6 +435,7 @@ class TranscribePage(Adw.Bin):
         if not source.is_file():
             self.window.toast(_("“{name}” is not a file that can be transcribed.").format(name=source.name or path))
             return
+        self._detach_job()
         self.cancel_inspection()
         if self._listening_cancel is not None:
             self._listening_cancel.set()
@@ -467,11 +467,11 @@ class TranscribePage(Adw.Bin):
             return media, jobs.listening_copy(source, media, cancel), cut
 
         try:
-            run_in_thread(inspect, lambda result, error: self._read(reading, result, error))
+            run_in_thread(inspect, lambda result, error: self._read(reading, result, error, edit_trim=edit_trim))
         except Exception as error:
             self._read(reading, None, error)
 
-    def _read(self, reading: int, result, error) -> None:
+    def _read(self, reading: int, result, error, *, edit_trim=False) -> None:
         if reading != self._reading or getattr(self.app, "closing", False):
             return                          # another recording was opened meanwhile
         self._inspect_cancel = None
@@ -503,6 +503,11 @@ class TranscribePage(Adw.Bin):
         self.video_row.set_visible(media.video)
         self._update_model_gate()
         self.refresh_estimate()
+        if edit_trim:
+            if self.cut is not None and self.cut.original is not None:
+                self._edit_trim()
+            else:
+                self.window.toast(_("The complete recording is missing."))
 
     def _show_trim(self):
         if self.trim_control is not None:
@@ -519,7 +524,7 @@ class TranscribePage(Adw.Bin):
             _("The exact trim times are unavailable.") if cut.trimmed and cut.selection is None else "")
         self.trim_button.set_sensitive(cut.original is not None)
         if cut.trimmed and cut.selection is not None:
-            self.trim_control = TrimRange(cut.duration, cut.selection, cut.call)
+            self.trim_control = TrimRange(cut.duration, cut.selection, cut.call, source=cut.original)
             self.trim_preview.append(self.trim_control)
             self.trim_preview.set_visible(True)
 
@@ -527,23 +532,11 @@ class TranscribePage(Adw.Bin):
         cut = self.cut
         if cut is None or cut.original is None or self._trim_cancel is not None:
             return
-        dialog = Adw.AlertDialog(heading=_("Trim the Recording"))
-        control = TrimRange(cut.duration, cut.proposal, cut.call, editable=True)
-        dialog.set_extra_child(control)
-        dialog.add_response("cancel", _("Cancel"))
-        dialog.add_response("trim", _("Trim"))
-        dialog.set_close_response("cancel")
-        dialog.set_response_appearance("trim", Adw.ResponseAppearance.SUGGESTED)
+        def apply(interval):
+            if self.cut is cut:
+                self._trim(*interval)
 
-        def choose(_dialog, response):
-            if response == "trim" and self.cut is cut:
-                if control.read_entries():
-                    self._trim(*control.selection.interval)
-                else:
-                    self.window.toast(_("Choose an interval inside the recording."))
-
-        dialog.connect("response", choose)
-        dialog.present(self.window)
+        choose_trim(self.window, cut.duration, cut.proposal, cut.call, apply, source=cut.original)
 
     def _trim(self, start, end):
         if (self.source is None or self.media is None or self.busy or getattr(self.app, "closing", False)
@@ -572,7 +565,7 @@ class TranscribePage(Adw.Bin):
                 if not isinstance(error, Cancelled):
                     self.window.toast(str(error))
 
-        run_in_thread(lambda: self.backend.trim(source, start, end, cancel), done)
+        self._run_media_work(("trim", source), lambda: self.backend.trim(source, start, end, cancel), done, cancel)
 
     def _create_listening_copy(self):
         source = self.source
@@ -592,7 +585,13 @@ class TranscribePage(Adw.Bin):
             elif not isinstance(error, Cancelled):
                 self.window.toast(str(error))
 
-        run_in_thread(lambda: self.backend.listening_mix(source, cancel), done)
+        self._run_media_work(("mix", source), lambda: self.backend.listening_mix(source, cancel), done, cancel)
+
+    def _run_media_work(self, key, run, done, cancel):
+        queued = self.window.work.enqueue(Work(key, run, done, cancel))
+        if not queued:
+            done(None, Cancelled())
+        self.window.page_changed()
 
     def request(self) -> jobs.Request:
         home = self._home()
@@ -621,15 +620,7 @@ class TranscribePage(Adw.Bin):
         """The test of the cards started, ended or failed: the row says it, and
         the estimate follows the speed just measured."""
         if getattr(self.app, "closing", False):
-            self._pending_start = None
             self.window.page_changed()
-            return
-        if self._pending_start is not None and self.cards.running is None:
-            pending, self._pending_start = self._pending_start, None
-            if pending == (self.source, self._reading):
-                self.start()
-            else:
-                self.show_start()
             return
         if self.source is not None and self.media is not None:
             self.refresh_estimate()
@@ -698,26 +689,71 @@ class TranscribePage(Adw.Bin):
         if self._missing_models():
             self.window.show_models()
             return
-        if self.cards.running is not None:
-            # The cancel Event is a request, not proof the GPU process exited.
-            # Reserve one user intention before stop emits its changed signal.
-            self._pending_start = (self.source, self._reading)
-            self.work_page.set_title(_("Transcribing {name}").format(name=self.source.name))
-            self.work_page.set_description(escape(_("Waiting for the Graphics Card Test to Stop…")))
-            self.work_bar.set_fraction(0.0)
-            self.cancel_button.set_sensitive(True)
-            self._build_steps(())
-            self.stack.set_visible_child_name("working")
-            self.cards.stop()
-            self.window.page_changed()
-            return
-        self.cards.stop()           # the work wants the card; the test runs again after, if it never ended
         self.remember()
         request = self.request()
-        progress = jobs.Progress()
-        cancel = threading.Event()
+        reading = self._reading
+        root = recordings_folder(self.cfg)
+        if self.cfg.remember_queue_root(root):
+            self.app.save_config()
+        self._submitting = True
+        self.start_button.set_sensitive(False)
+        self.cards.stop()
+        self.window.page_changed()
+
+        def accepted(item, error):
+            self._submitting = False
+            if getattr(self.window, "_closing", False) and not self.app.closing:
+                return
+            if item is not None and self.cfg.remember_queue_root(item.journal.folder.parent):
+                self.app.save_config()
+            if self.app.closing:
+                return
+            if error is not None:
+                report("queuing transcription", error)
+                self._update_model_gate()
+                if self._reading == reading:
+                    self.failed_page.set_description(escape(str(error)))
+                    self.stack.set_visible_child_name("failed")
+                else:
+                    self.window.toast(str(error))
+                self.window.page_changed()
+                return
+            work = self.resume_request(item)
+            if work is not None and self._reading == reading:
+                self._show_work(work)
+            self._refresh_library()
+            self.window.page_changed()
+
+        try:
+            run_in_thread(lambda: transcript_queue.enqueue(request, root, self.window.work.lock_path.parent), accepted)
+        except Exception as error:
+            accepted(None, error)
+
+    def resume_request(self, item):
+        if self.app.closing or item.id in self._discarding or item.problem or not item.pending:
+            return None
+        pool = self.window.work
+        if (existing := pool.get(item.key)) is not None:
+            return existing
+
+        def done(result, error):
+            self._transcribed(work, result, error)
+
+        work = pool.transcribe(self.backend, item, done)
+        pool.enqueue(work)
+        self.cards.stop()
+        return work
+
+    def _refresh_library(self):
+        library = getattr(self.window, "meetings", None)
+        if library is not None:
+            library.refresh(force=True)
+
+    def _show_work(self, work):
+        request = work.transcript.request
         estimated = self.backend.estimate(self.media.duration, request)
-        self.job = (progress, cancel, time.monotonic(), estimated, request)
+        self._work = work
+        self.job = (work.progress, work.cancel, time.monotonic(), estimated, request)
         self.work_page.set_title(_("Transcribing {name}").format(name=self.source.name))
         self.work_page.set_description(escape(_("Starting…")))
         self.work_bar.set_fraction(0.0)
@@ -725,13 +761,7 @@ class TranscribePage(Adw.Bin):
         self._step_rows: dict[str, tuple] = {}
         self._build_steps(jobs.stages_for(request))
         self.stack.set_visible_child_name("working")
-        self.window.page_changed()
         self._tick_id = GLib.timeout_add(TICK_MS, self._tick)
-        try:
-            run_in_thread(lambda: self.backend.run(request, progress, cancel),
-                          lambda result, error: self._finished(progress, result, error))
-        except Exception as error:
-            self._finished(progress, None, error)
 
     def _build_steps(self, stages) -> None:
         while (row := self.steps.get_row_at_index(0)) is not None:
@@ -777,6 +807,10 @@ class TranscribePage(Adw.Bin):
                 row.set_subtitle(f"{now['fraction']:.0%}")
         if cancel.is_set():
             self.work_page.set_description(escape(_("Stopping…")))
+        elif self._work is not self.window.work.active:
+            text = (_("Waiting for the Graphics Card Test to Stop…") if self.cards.running is not None
+                    else _("Transcription Queued"))
+            self.work_page.set_description(escape(text))
         elif now["stage"] is not None:
             left = estimate.remaining(estimated, time.monotonic() - began, overall)
             self.work_page.set_description(escape(_("{step}: {about} to go").format(
@@ -784,45 +818,85 @@ class TranscribePage(Adw.Bin):
         return True
 
     def cancel(self) -> None:
-        if self._pending_start is not None:
-            self._pending_start = None
-            self.show_start()
-            return
         if self.job is not None:
-            self.job[1].set()
             self.cancel_button.set_sensitive(False)
             self.work_page.set_description(escape(_("Stopping…")))
+            self.discard_request(self._work.transcript)
 
-    def _finished(self, progress, result, error) -> None:
-        if self.job is None or self.job[0] is not progress:
+    def discard_request(self, item):
+        if item.id in self._discarding:
             return
-        _progress, _cancel, _began, _estimated, request = self.job
-        self.job = None
+        self._discarding.add(item.id)
+        work = self.window.work.get(item.key)
+        if work is not None and work is self.window.work.active:
+            work.discard = True
+            work.cancel.set()
+            return
+        if work is not None:
+            self.window.work.remove(work)
+
+        def discarded(_removed, error):
+            self._discarding.discard(item.id)
+            if work is not None:
+                self._transcribed(work, None, error or Cancelled())
+            elif error is not None:
+                self.window.toast(str(error))
+            self._refresh_library()
+            self.window.page_changed()
+
+        run_in_thread(lambda: transcript_queue.discard(item), discarded)
+
+    def retry_request(self, item):
+        def retried(ready, error):
+            if error is not None:
+                self.window.toast(str(error))
+            elif ready:
+                self.resume_request(replace(item, problem=""))
+                self.window.page_changed()
+            self._refresh_library()
+
+        run_in_thread(lambda: transcript_queue.retry(item), retried)
+
+    def _detach_job(self):
+        self.job = self._work = None
         if self._tick_id:
             GLib.source_remove(self._tick_id)
             self._tick_id = 0
-        self.stack.set_visible_child_name("setup")
+
+    def _transcribed(self, work, result, error):
+        item = work.transcript
+        self._discarding.discard(item.id)
+        if getattr(self.window, "_closing", False) and not self.app.closing:
+            return
+        focused = self._work is work
+        if focused:
+            self._detach_job()
+            self.stack.set_visible_child_name("setup")
+        self._refresh_library()
         if getattr(self.app, "closing", False):
             if error is not None and not isinstance(error, Cancelled):
                 report("transcribing", error)
                 self.app.block_exit(error)
-            self.window.page_changed()
             return
         if isinstance(error, Cancelled):
-            self.window.toast(_("Cancelled: no file was written."))
+            if focused or work.discard:
+                self.window.toast(_("Cancelled: no file was written."))
         elif error is not None:
             report("transcribing", error)
             text = str(error) if isinstance(error, Failure) else _("Something went wrong: {error}").format(error=error)
-            self.failed_page.set_description(escape(text))
-            self.stack.set_visible_child_name("failed")
+            if focused:
+                self.failed_page.set_description(escape(text))
+                self.stack.set_visible_child_name("failed")
             self._tell(_("Could Not Transcribe"), text)
         else:
-            self.update_moved_source(Path(request.source), result.source)
-            request = replace(request, source=result.source or request.source)
-            self.refresh_estimate()         # the speed just measured
-            self.window.show_result(result, request)
+            request = item.request
+            if focused:
+                self.update_moved_source(Path(request.source), result.source)
+                request = replace(request, source=result.source or request.source)
+                self.refresh_estimate()
+                if not getattr(getattr(self.window, "record", None), "busy", False):
+                    self.window.show_result(result, request)
             self._tell(_("Transcript Ready"), request.source.name)
-        self.cards.start_if_needed()        # a test the work stopped before it ended
         self.window.page_changed()
 
     def _tell(self, title: str, body: str) -> None:
