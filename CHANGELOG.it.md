@@ -1,5 +1,10 @@
 # Novità di Scriba
 
+## [0.1.22] - 2026-12-15
+
+### Correzioni
+- Quando Scriba non ha niente da proporre di tagliare (nessuna call vista, niente da togliere alla fine), tiene tutta la registrazione senza chiedere «Taglia o Tieni tutto?», così la rifinitura non si ferma più su quella domanda. Il taglio si può sempre scegliere in Trascrivi.
+
 ## [0.1.21] - 2026-12-14
 
 ### Aggiunte

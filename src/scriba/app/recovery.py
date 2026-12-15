@@ -221,7 +221,11 @@ class Journal:
                 start, end = call_range[0], min(call_range[1], duration)
                 if 0 <= start < end:
                     call = proposal = start, end
-            if duration > 0:
+            # Nothing to propose (no call seen, no tail to cut): the whole
+            # recording is kept without asking; a cut can still be chosen in
+            # Transcribe. Asking "Trim or Keep All?" over the whole recording
+            # only stopped the finishing (Daniel, 2026-12-14).
+            if duration > 0 and proposal != (0, duration):
                 self.save("finishing:waiting", takes, elapsed, joined=joined, **metadata)
                 progress(recording.WAITING)
                 check(cancelled)

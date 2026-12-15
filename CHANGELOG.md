@@ -5,6 +5,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 are `0.x` while the app evolves. Stable Windows and Linux packages are
 available from GitHub Releases. Linux Flatpak builds and runtime checks use GNOME Platform 50. The app's metainfo carries a shorter description.
 
+## [0.1.22] - 2026-12-15
+
+### Fixed
+- When Scriba has nothing to propose cutting (no call seen, nothing at the end to leave out), it keeps the whole recording without asking “Trim or Keep All?”, so finishing no longer stops on that question. A cut can still be chosen in Transcribe.
+
 ## [0.1.21] - 2026-12-14
 
 ### Added

@@ -50,6 +50,11 @@
   </requires>
 
   <releases>
+    <release version="0.1.22" date="2026-12-15" type="stable">
+      <description>
+        <p>With nothing to propose cutting, the whole recording is kept without asking, so finishing no longer stops on that question.</p>
+      </description>
+    </release>
     <release version="0.1.21" date="2026-12-14" type="stable">
       <description>
         <p>A recording stopped during a long call can be completed again. Transcribe shows the people and names read in the call, the Models page can remove Precise and unused files, and the progress bars keep a steady width.</p>

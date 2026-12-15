@@ -155,6 +155,18 @@ class RecoveryTest(unittest.TestCase):
         self.assertIsNotNone(result.together)
         self.assertTrue(journal.read()["choice_done"])
 
+    def test_nothing_to_cut_is_not_asked_and_the_whole_recording_is_kept(self):
+        flac(self.path, 90, .3)
+        take = recording.Take("me-1", "me", "Mic", self.path, -10)
+        journal = recovery.Journal(self.folder, self.stem)
+        asked = []
+        result = recovery.finalize(journal, [take], elapsed=90,
+                                   choose=lambda *args: asked.append(args) or True)
+        self.assertEqual(asked, [])
+        self.assertAlmostEqual(ffmpeg.probe(result.recording).duration, 90, delta=.2)
+        self.assertIsNotNone(result.together)
+        self.assertFalse(recovery.pending(self.root))
+
     def test_resume_while_waiting_can_keep_only_the_call_without_the_flac(self):
         journal, take = self.call_recording()
         from scriba.core.teams import ReadingSummary
