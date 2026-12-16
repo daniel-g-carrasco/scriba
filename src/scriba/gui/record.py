@@ -368,14 +368,25 @@ class RecordPage(Adw.Bin):
         self._track_rows: dict[str, tuple[Adw.ActionRow, Gtk.LevelBar]] = {}
         self._track_icons: dict[str, Gtk.Image] = {}
         self._track_sides: dict[str, Side] = {}
-        self.missing = self.backend.recorder_missing()
+        self.missing = None  # discovery in progress
 
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
-        self.stack.add_named(self._unavailable(), "unavailable")
         self.stack.add_named(self._page(), "page")
-        self.stack.set_visible_child_name("unavailable" if self.missing else "page")
         self.set_child(self.stack)
         self._show_idle()
+        self.record_button.set_sensitive(False)
+        run_in_thread(self.backend.recorder_missing, self._discovered)
+
+    def _discovered(self, missing, error):
+        if error is not None:
+            report("checking recording plugins", error)
+            missing = ["GStreamer"]
+        self.missing = missing
+        if missing:
+            self.stack.add_named(self._unavailable(), "unavailable")
+            self.stack.set_visible_child_name("unavailable")
+        elif self._on_screen:
+            self.shown(True)
 
     @property
     def cfg(self):
@@ -501,7 +512,7 @@ class RecordPage(Adw.Bin):
         if getattr(self.app, "closing", False):
             self.stop_all()
             return
-        if self.missing:
+        if self.missing is None or self.missing:
             return
         if visible and not self.busy and self.monitor is None:
             self.input_side.load()

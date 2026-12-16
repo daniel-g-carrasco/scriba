@@ -17,7 +17,7 @@ TOOLKIT = ("gi",)
 WINDOWLESS: tuple[str, ...] = ("gi.repository.Gst", "gi.repository.GLib")
 
 # The files of app/ that may use WINDOWLESS.
-WINDOWLESS_FILES: tuple[str, ...] = ("app/recorder.py", "app/engines/echo.py", "app/meetings.py")
+WINDOWLESS_FILES: tuple[str, ...] = ("app/gstreamer.py", "app/meetings.py")
 
 # "file -> what it imports": "why it is still there, and when it goes".
 # The list can only get shorter.

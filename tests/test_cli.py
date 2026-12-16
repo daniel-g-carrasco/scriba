@@ -142,6 +142,22 @@ class CommandTest(unittest.TestCase):
             self.assertIn("--", done.stdout)                                  # none is there
             self.assertEqual(os.listdir(tmp), [])
 
+    def test_self_check_rejects_an_empty_registry_without_starting_the_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, PYTHONPATH=SRC, LANGUAGE="en", GST_REGISTRY=tmp + "/registry.bin",
+                       GST_PLUGIN_PATH="", GST_PLUGIN_SYSTEM_PATH=tmp, GST_REGISTRY_FORK="no")
+            for key in ("GST_PLUGIN_PATH_1_0", "GST_PLUGIN_SYSTEM_PATH_1_0", "GST_REGISTRY_1_0"):
+                env.pop(key, None)
+            done = subprocess.run([sys.executable, "-m", "scriba", "--self-check"], capture_output=True,
+                                  env=env, text=True, timeout=30)
+        self.assertEqual(done.returncode, 1, done)
+        self.assertIn("Self-check failed:", done.stderr)
+        try:
+            from scriba.app import recorder
+        except (ImportError, ValueError):
+            return  # the core job has no GStreamer
+        self.assertIn(recorder.SOURCE, done.stderr)
+
     def test_check_says_where_each_engine_is_and_the_models_that_are_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
             environ = {**os.environ, "PYTHONPATH": SRC, "LANGUAGE": "en", "SCRIBA_MODELS_DIR": tmp}

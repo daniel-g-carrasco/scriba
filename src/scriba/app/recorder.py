@@ -78,21 +78,17 @@ from collections import deque
 from dataclasses import replace
 from pathlib import Path
 
-import gi
+from scriba import WINDOWS
+from scriba.app import meeting_folders, recovery
+from scriba.core import callend, callmute, devices as dev, echo, levels, naming, recording as rec, spans, teams
+from scriba.data import files
+from scriba.i18n import _
 
-gi.require_version("Gst", "1.0")
-from gi.repository import Gst  # noqa: E402
-
-from scriba import WINDOWS  # noqa: E402
-from scriba.app import meeting_folders, recovery  # noqa: E402
-from scriba.core import callend, callmute, devices as dev, echo, levels, naming, recording as rec, spans, teams  # noqa: E402
-from scriba.data import files  # noqa: E402
-from scriba.i18n import _  # noqa: E402
-
-from .log import complain  # noqa: E402
-from .recording import (ADDED, CALL_ELSEWHERE, DISK_FULL, DISK_LOW, FAILED, FOLLOWED, GONE, OFF, ON,  # noqa: E402
+from .gstreamer import Gst, init
+from .log import complain
+from .recording import (ADDED, CALL_ELSEWHERE, DISK_FULL, DISK_LOW, FAILED, FOLLOWED, GONE, OFF, ON,
                         SWITCHED, Event, Meters, Status, Take, file_words)
-from .task import Failure  # noqa: E402
+from .task import Failure
 
 SOURCE = "wasapi2src" if WINDOWS else "pulsesrc"
 NEEDED = (SOURCE, "queue", "audioconvert", "audioresample", "capsfilter", "audiorate", "volume", "level",
@@ -106,14 +102,6 @@ STOP_WAIT = 10.0                    # seconds the files have to close after the 
 NULL_WAIT = 3.0                     # seconds to wait for a driver to release the pipeline
 TRACK_CAPS = f"audio/x-raw,format=F32LE,rate={rec.RATE},channels=1"
 FILE_CAPS = "audio/x-raw,format=S24LE"
-
-_init_lock = threading.Lock()
-
-
-def init() -> None:
-    with _init_lock:
-        if not Gst.is_initialized():
-            Gst.init(None)
 
 
 def missing() -> list[str]:

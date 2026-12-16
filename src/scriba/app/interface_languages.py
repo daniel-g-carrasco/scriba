@@ -13,6 +13,9 @@ LANGUAGES = {
 }
 
 
+CATALOGUES = tuple(code for code in LANGUAGES if code != "en")
+
+
 def translations(message: str) -> set[str]:
     """Recognise labels saved by any installed interface catalogue."""
     return {translation_for(code).gettext(message) for code in LANGUAGES} | {_(message)}

@@ -262,6 +262,10 @@ jobs:
           # the build alone: a PATH with Windows only, as on a user's computer
           export LANGUAGE=en  # check labels below are matched in English
           bare="/c/Windows/System32:/c/Windows"
+          profile="$(cygpath -w "$(mktemp -d)")"
+          export XDG_CONFIG_HOME="$profile\config" XDG_STATE_HOME="$profile\state"
+          export XDG_DATA_HOME="$profile\data" XDG_CACHE_HOME="$profile\cache"
+          timeout 90 env -u MSYSTEM PATH="$bare" ./dist/Scriba/scriba-cli.exe --self-check
           PATH="$bare" ./dist/Scriba/scriba-cli.exe --version
           PATH="$bare" ./dist/Scriba/scriba-cli.exe --help > cli-help.log
           grep -q 'list saved meetings' cli-help.log
@@ -370,7 +374,13 @@ jobs:
             Save-Processes 'before-install'
             $p = Start-Process $setup -ArgumentList ($opts + "/LOG=`"$initialLog`"") -Wait -PassThru
             if ($p.ExitCode -ne 0) { Write-Error "install: $($p.ExitCode)"; exit 1 }
-            Start-Process "$env:LOCALAPPDATA\Programs\Scriba\Scriba.exe"
+            # The installer profile is isolated above. Exercise the windowed
+            # entry point before the first normal launch can warm its registry.
+            $app = "$env:LOCALAPPDATA\Programs\Scriba\Scriba.exe"
+            $check = Start-Process $app -ArgumentList '--self-check' -PassThru
+            if (-not $check.WaitForExit(90000)) { throw 'Installed self-check timed out' }
+            if ($check.ExitCode -ne 0) { throw "Installed self-check: $($check.ExitCode)" }
+            Start-Process $app
             Start-Sleep 15
             if (-not (Get-Process Scriba -ErrorAction SilentlyContinue)) { Write-Error 'the app did not start'; exit 1 }
             Save-Processes 'before-update'

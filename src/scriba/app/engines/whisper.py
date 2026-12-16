@@ -127,24 +127,31 @@ def parse_devices(text: str) -> list[Device]:
             for m in _DEVICE_LINE.finditer(text)]
 
 
+def benchmark_program(cli: Path | None) -> Path | None:
+    return cli.with_name("whisper-bench" + cli.suffix) if cli is not None else None
+
+
+def read_help(program: Path, cancelled=None, *, env=None):
+    """Both whisper programs write part of their help to stderr."""
+    lines: list[str] = []
+    result = process.run([str(program), "--help"], env=env, on_stdout=lines.append, on_stderr=lines.append,
+                         cancelled=cancelled)
+    return result, "\n".join(lines)
+
+
 def list_devices(cli: Path | None = None, cancelled: threading.Event | None = None) -> list[Device]:
     """The cards Vulkan sees, all of them (whatever GGML_VK_VISIBLE_DEVICES
     says in the user's environment). whisper-bench lists them before it
     reads its arguments, so `--help` is enough: 0.9 s, no model loaded."""
-    cli = cli or find()
-    if cli is None:
+    bench = benchmark_program(cli or find())
+    if bench is None or not bench.is_file():
         return []
-    bench = cli.with_name("whisper-bench" + cli.suffix)
-    if not bench.is_file():
-        return []
-    lines: list[str] = []
     environ = {k: v for k, v in os.environ.items() if k != DEVICES_VARIABLE}
     try:
-        process.run([str(bench), "--help"], env=environ, on_stdout=lines.append, on_stderr=lines.append,
-                    cancelled=cancelled)
+        _result, text = read_help(bench, cancelled, env=environ)
     except OSError:
         return []
-    return parse_devices("\n".join(lines))
+    return parse_devices(text)
 
 
 def choose(devices: Sequence[Device], wanted: str = "") -> Device | None:
@@ -179,12 +186,11 @@ def flags(cli: Path, cancelled: threading.Event | None = None) -> frozenset[str]
     """The options the installed whisper-cli knows, from its own --help."""
     key = os.fspath(cli)
     if key not in _flags_cache:
-        lines: list[str] = []
         try:
-            process.run([key, "--help"], on_stdout=lines.append, on_stderr=lines.append, cancelled=cancelled)
+            _result, text = read_help(cli, cancelled)
         except OSError as e:
             raise Failure(_("whisper-cli could not be started."), str(e)) from e
-        _flags_cache[key] = parse_flags("\n".join(lines))
+        _flags_cache[key] = parse_flags(text)
     return _flags_cache[key]
 
 
@@ -202,13 +208,17 @@ def prompt(terms: Sequence[str]) -> str:
     return out
 
 
-def options_arguments(cli: Path, options: Options, known: frozenset[str]) -> list[str]:
-    """whisper-cli and the options of a run, without the files. Failure
-    when the program lacks an option the app cannot do without."""
+def require_flags(known: frozenset[str]) -> None:
     lacking = [f for f in NEEDED if f not in known]
     if lacking:
         raise Failure(_("The installed whisper-cli is too old for Scriba (it lacks {options}).").format(
             options=", ".join(lacking)), "missing " + " ".join(lacking))
+
+
+def options_arguments(cli: Path, options: Options, known: frozenset[str]) -> list[str]:
+    """whisper-cli and the options of a run, without the files. Failure
+    when the program lacks an option the app cannot do without."""
+    require_flags(known)
     argv = [os.fspath(cli), "-m", os.fspath(options.model), "-l", options.language or "auto",
             "-t", str(max(1, options.threads)), "-ojf"]
     if "-pp" in known:

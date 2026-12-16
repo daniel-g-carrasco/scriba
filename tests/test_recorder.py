@@ -17,7 +17,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import _setup  # noqa: F401
 
@@ -33,6 +33,40 @@ def gstreamer():
     if recorder.missing():
         raise unittest.SkipTest(f"GStreamer lacks {recorder.missing()}")
     return recorder
+
+
+class StartupTest(unittest.TestCase):
+    def test_recording_waits_for_playback_to_finish_discovering_plugins(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        recorder = gstreamer()
+        from scriba.gui.playback import prepare_audio
+
+        scanning = threading.Event()
+        finish = threading.Event()
+        lookup = threading.Event()
+
+        def scan(_args):
+            scanning.set()
+            self.assertTrue(finish.wait(5))
+
+        def record():
+            lookup.set()
+            return recorder.missing()
+
+        with patch.object(recorder.Gst, "is_initialized", scanning.is_set), \
+                patch.object(recorder.Gst, "init", scan), ThreadPoolExecutor(2) as pool:
+            playback = pool.submit(prepare_audio)
+            try:
+                self.assertTrue(scanning.wait(2))
+                result = pool.submit(record)
+                self.assertTrue(lookup.wait(2))
+                with self.assertRaises(TimeoutError):
+                    result.result(timeout=0.1)
+            finally:
+                finish.set()
+            playback.result()
+            self.assertEqual(result.result(), [])
 
 
 class StopRecorderTest(unittest.TestCase):

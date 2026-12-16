@@ -2,23 +2,10 @@
 
 from __future__ import annotations
 
-import threading
+from gi.repository import GLib
 
-import gi
-
-gi.require_version("Gst", "1.0")
-from gi.repository import GLib, Gst  # noqa: E402
-
-from scriba.app.task import Failure  # noqa: E402
-
-_init_lock = threading.Lock()
-
-
-def prepare_audio():
-    """Plugin discovery can be slow on the first GStreamer call in a process."""
-    with _init_lock:
-        if not Gst.is_initialized():
-            Gst.init(None)
+from scriba.app.gstreamer import Gst, init as prepare_audio
+from scriba.app.task import Failure
 
 
 class Playback:

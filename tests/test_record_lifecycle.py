@@ -148,6 +148,7 @@ class RecordLifecycleTest(unittest.TestCase):
                                       views=SimpleNamespace(get_visible_child_name=lambda: "record"))
         self.page = RecordPage(self.window)
         self.addCleanup(self.clean_workers)
+        self.assertTrue(_setup.spin(lambda: self.page.missing is not None))
 
     def drive(self):
         ui.drive_meeting_work(self.window.work, blocked=self.app.closing, changed=self.drive)
@@ -358,6 +359,22 @@ class RecordLifecycleTest(unittest.TestCase):
         self.assertEqual(self.backend.finishes, 0)
         self.assertEqual(len(self.backend.monitors), 1)
         self.assertIn("device is unavailable", stderr.getvalue())
+
+    def test_plugin_discovery_respects_the_latest_visibility(self):
+        with mock.patch("scriba.gui.record.run_in_thread") as submit:
+            page = RecordPage(self.window)
+        self.addCleanup(page.stop_all)
+        page.shown(True)
+        self.assertFalse(page.record_button.get_sensitive())
+        self.assertEqual(self.backend.monitors, [])
+        page.shown(False)
+        work, done = submit.call_args.args
+        done(work(), None)
+        self.assertEqual(self.backend.monitors, [])
+        page.shown(True)
+        self.assertEqual(len(self.backend.monitors), 1)
+        page.shown(False)
+        self.assertTrue(_setup.spin(lambda: not ui.activities.active_count))
 
     def test_no_monitor_or_recording_is_started_after_exit_has_begun(self):
         self.app.closing = True

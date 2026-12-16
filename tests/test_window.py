@@ -1563,7 +1563,7 @@ class RecordPageTest(unittest.TestCase):
         window = MainWindow(self.app)
         self.addCleanup(window.destroy)
         window.present()
-        self.assertEqual(window.record.stack.get_visible_child_name(), "unavailable")
+        self.assertTrue(_setup.spin(lambda: window.record.stack.get_visible_child_name() == "unavailable"))
         self.assertEqual(self.engines.monitors, [])
 
     def test_the_microphone_s_voice_is_proposed_as_me(self):

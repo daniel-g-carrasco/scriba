@@ -57,6 +57,18 @@ class WorkflowGatesTest(unittest.TestCase):
         self.assertIn("FLATPAK_GPG_PRIVATE_KEY", remote)
         self.assertIn("FLATPAK_GPG_KEY_ID", remote)
 
+    def test_recording_is_checked_in_the_packages_before_publication(self):
+        windows = jobs((WORKFLOWS / "windows.yml").read_text(encoding="utf-8"))["package"]
+        gate = windows.index("scriba-cli.exe --self-check")
+        self.assertLess(windows.index("python tools/finish_bundle.py"), gate)
+        self.assertLess(gate, windows.index("zip -qr"))
+        self.assertNotIn("||", windows[gate:].splitlines()[0])
+        self.assertIn("XDG_CACHE_HOME", windows[:gate])
+        self.assertIn("Start-Process $app -ArgumentList '--self-check'", windows)
+        flatpak = (_setup.ROOT / "tools/check_flatpak.py").read_text(encoding="utf-8")
+        self.assertIn('"/app/bin/scriba", "--self-check"', flatpak)
+        self.assertIn("check=True", flatpak.split("--self-check", 1)[1].splitlines()[0])
+
     def test_linux_suite_has_numerical_audio_and_real_display_dependencies(self):
         text = (WORKFLOWS / "test.yml").read_text(encoding="utf-8")
         found = jobs(text)

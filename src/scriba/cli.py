@@ -376,8 +376,7 @@ def check_command(args) -> int:
     missing = 0
     found = {"whisper-cli": whisper.find(), "ffmpeg": ffmpeg.find(), "ffprobe": ffmpeg.find("ffprobe"),
              "onnxruntime": onnx.find_library()}
-    cli = found["whisper-cli"]
-    found["whisper-bench"] = cli.with_name("whisper-bench" + cli.suffix) if cli is not None else None
+    found["whisper-bench"] = whisper.benchmark_program(found["whisper-cli"])
     for name, path in found.items():
         there = path is not None and Path(path).is_file()
         missing += not there

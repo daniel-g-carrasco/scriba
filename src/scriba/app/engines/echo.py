@@ -22,8 +22,7 @@ memory does not grow with
 its length. The first seconds go through twice (WARM), so that the start
 is cleaned as well as the rest.
 
-Gst is imported inside the functions (tests/test_strati.py,
-WINDOWLESS_FILES): the measure needs none of it, and nothing here shows a
+GStreamer is imported lazily: the measure needs none of it, and nothing here shows a
 window.
 """
 
@@ -73,8 +72,6 @@ PIPELINE = (
     "high-pass-filter=false voice-detection=false "
     "! audioconvert ! audio/x-raw,format=S16LE,channels=1,rate={rate} ! wavenc ! filesink name=dest sync=false"
 )
-
-_init_lock = threading.Lock()
 
 
 # -- the measure ------------------------------------------------------------------------
@@ -408,12 +405,8 @@ def _copy_frames(reader, writer, frames, cancelled):
 # -- the canceller -------------------------------------------------------------------------
 
 def _gst():
-    import gi
-    gi.require_version("Gst", "1.0")
-    from gi.repository import Gst
-    with _init_lock:
-        if not Gst.is_initialized():
-            Gst.init(None)
+    from scriba.app.gstreamer import Gst, init
+    init()
     return Gst
 
 

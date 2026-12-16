@@ -24,6 +24,14 @@ def main(*, console_only: bool = False) -> int:
         faulthandler.dump_traceback_later(30, repeat=True,
                                           file=open(os.environ[f"{__package__.upper()}_DEV_STACKS"], "w"))
     i18n.setup(TEXTDOMAIN, PACKAGE_DIR.parent.parent)
+    if sys.argv[1:] == ["--self-check"]:
+        from .self_check import run
+        try:
+            run()
+        except Exception as error:
+            print(f"Self-check failed: {error}", file=sys.stderr)
+            return 1
+        return 0
     if len(sys.argv) > 1 and sys.argv[1] in ("--version", "-V"):
         print(__version__)
         return 0

@@ -82,6 +82,7 @@ class RecordingLayoutTest(unittest.TestCase):
         self.window = SimpleNamespace(app=self.app, backend=self.backend, toast=lambda text: None,
                                       page_changed=lambda: None, work=MeetingWork(self.app.paths.state))
         self.page = RecordPage(self.window)
+        self.assertTrue(_setup.spin(lambda: self.page.missing is not None))
         self.addCleanup(self.page.stop_all)
         self.mic = dev.Device("mic", "Headset microphone", dev.INPUT)
         self.output = dev.Device("out", "Headset speakers", dev.OUTPUT)

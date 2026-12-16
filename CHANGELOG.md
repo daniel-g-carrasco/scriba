@@ -5,6 +5,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 are `0.x` while the app evolves. Stable Windows and Linux packages are
 available from GitHub Releases. Linux Flatpak builds and runtime checks use GNOME Platform 50. The app's metainfo carries a shorter description.
 
+## [0.1.24] - 2026-12-16
+
+### Fixed
+- Recording works again on Windows. In 0.1.23 the Record page could ask GStreamer for its elements while the listening preview was still discovering the plugins, and said the recorder was missing although it was installed.
+
+### Added
+- `Scriba.exe --self-check` checks the installed program: recording, listening, echo removal, the speech engines, the translations and secure connections. Every Windows and Linux package is now checked this way before it is published.
+
 ## [0.1.23] - 2026-12-15
 
 ### Added

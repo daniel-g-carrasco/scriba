@@ -8,6 +8,7 @@ Run this with the installed Platform, not only during the SDK build:
 import os
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, "/app/share/scriba")
 
@@ -23,20 +24,16 @@ def main():
     gi.require_version("Gst", "1.0")
     from gi.repository import Adw, Gst, Gtk
 
-    from scriba.app.engines import bundle, ffmpeg, onnx, whisper
+    from scriba.app.engines import ffmpeg, onnx, whisper
+    with tempfile.TemporaryDirectory() as profile:
+        env = dict(os.environ, XDG_CONFIG_HOME=f"{profile}/config", XDG_STATE_HOME=f"{profile}/state",
+                   XDG_DATA_HOME=f"{profile}/data", XDG_CACHE_HOME=f"{profile}/cache",
+                   GST_REGISTRY=f"{profile}/registry.bin")
+        subprocess.run(["/app/bin/scriba", "--self-check"], env=env, check=True, timeout=90)
     Gst.init(None)
-    for name in ("pulsesrc", "flacenc", "wavparse", "matroskamux"):
-        assert Gst.ElementFactory.find(name), f"GStreamer element is missing: {name}"
-    # The echo canceller (webrtcdsp, from the runtime's gst-plugins-bad and
-    # webrtc-audio-processing) is said, not required: without it the app
-    # uses the raw microphone and says so. Not yet seen in GNOME 50's runtime.
-    from scriba.app.engines import echo
-    lacking = echo.missing()
-    print(f"echo canceller: {'missing ' + ', '.join(lacking) if lacking else 'present'}", flush=True)
+    assert Gst.ElementFactory.make("matroskamux", None), "Missing Matroska muxer"
     api = onnx.api()
     assert api.version.startswith("1.29."), f"Unexpected ONNX Runtime: {api.version}"
-    assert whisper.find() and bundle.program("whisper-bench"), "whisper.cpp programs are missing"
-    subprocess.run([str(whisper.find()), "--help"], check=True, capture_output=True)
     licence = subprocess.run([str(ffmpeg.find()), "-hide_banner", "-L"],
                              check=True, capture_output=True, text=True).stdout
     assert "Lesser General Public License" in licence.replace("\n", " "), licence

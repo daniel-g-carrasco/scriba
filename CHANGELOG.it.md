@@ -1,5 +1,13 @@
 # Novità di Scriba
 
+## [0.1.24] - 2026-12-16
+
+### Correzioni
+- Su Windows si registra di nuovo. Nella 0.1.23 la pagina Registra poteva chiedere a GStreamer i suoi elementi mentre l’anteprima d’ascolto stava ancora cercando i plugin, e diceva che il registratore mancava anche se era installato.
+
+### Aggiunte
+- `Scriba.exe --self-check` controlla il programma installato: registrazione, ascolto, rimozione dell’eco, motori di trascrizione, traduzioni e connessioni sicure. Ogni pacchetto per Windows e Linux viene ora controllato così prima di essere pubblicato.
+
 ## [0.1.23] - 2026-12-15
 
 ### Aggiunte

@@ -28,9 +28,8 @@ from scriba.app.log import complain  # noqa: E402
 from scriba.app.paths import in_flatpak  # noqa: E402
 from scriba.i18n import _  # noqa: E402
 
-from .playback import prepare_audio  # noqa: E402
 from .secondaries import present_secondary, watch_dialog  # noqa: E402
-from .ui import activities, load_style, report, run_in_thread  # noqa: E402
+from .ui import activities, load_style, run_in_thread  # noqa: E402
 from .preferences import PreferencesDialog, about_dialog  # noqa: E402
 from .update_widgets import announce_update  # noqa: E402
 from .window import MainWindow  # noqa: E402
@@ -254,7 +253,6 @@ class App(Adw.Application):
 
     def do_startup(self):
         Adw.Application.do_startup(self)
-        run_in_thread(prepare_audio, lambda _result, error: error and report("preparing audio playback", error))
         self.cfg = config.load(self.paths.config_file)
         if self.cfg.language:
             i18n.use(self.cfg.language)         # the preference over the desktop's language

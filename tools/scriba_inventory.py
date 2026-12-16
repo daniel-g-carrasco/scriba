@@ -12,10 +12,9 @@ except ModuleNotFoundError:
 
 LICENSES = "_internal/licenses/"
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE_LANGUAGE = "en"          # the messages in the code: no catalogue of its own
 
 
-def interface_languages() -> tuple[str, ...]:
+def _languages():
     """The interface languages the Preferences offer, from the app's own
     registry (src/scriba/app/interface_languages.py): the bundle keeps
     their translations, and only theirs."""
@@ -24,13 +23,17 @@ def interface_languages() -> tuple[str, ...]:
     source = str(ROOT / "src")
     if source not in sys.path:
         sys.path.insert(0, source)
-    return tuple(importlib.import_module("scriba.app.interface_languages").LANGUAGES)
+    return importlib.import_module("scriba.app.interface_languages")
+
+
+def interface_languages() -> tuple[str, ...]:
+    return tuple(_languages().LANGUAGES)
 
 
 def catalogues() -> tuple[str, ...]:
     """The app's own catalogue of each interface language, in the bundle."""
     return tuple(f"_internal/share/locale/{code}/LC_MESSAGES/scriba.mo"
-                 for code in interface_languages() if code != SOURCE_LANGUAGE)
+                 for code in _languages().CATALOGUES)
 PACKAGES = LICENSES + "PACKAGES.json"
 
 COMMUNITY = {
