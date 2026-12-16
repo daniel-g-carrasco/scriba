@@ -38,6 +38,7 @@ import ast
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -57,14 +58,22 @@ PACKAGE_PREFIX = "mingw-w64-ucrt-x86_64-"
 KEEP_LOADERS = ("png", "svg", "jpeg", "gif", "ico", "bmp")     # gdk-pixbuf's, by the format in the file's name
 # modules nothing of the app loads (see the docstring), beside the loaders
 UNUSED_MODULES = ("gio_modules/libgiognutls.dll",)
-# what only those left out use: taken out when nothing else imports them
-LOADERS_ONLY = ("libgnutls-30.dll", "libnettle-9.dll", "libhogweed-7.dll", "libgmp-10.dll", "libtasn1-6.dll",
-                "libidn2-0.dll", "libunistring-5.dll", "libp11-kit-0.dll",
-                "libheif.dll", "libx265-217.dll", "libaom.dll", "libdav1d-7.dll", "libde265-0.dll", "librav1e.dll",
-                "libSvtAv1Enc-4.dll", "libavif-16.dll", "libjxl.dll", "libjxl_cms.dll", "libjxl_threads.dll",
-                "libhwy.dll", "libtiff-6.dll", "libjbig-0.dll", "libLerc.dll", "libdeflate.dll", "libyuv.dll",
-                "libsharpyuv-0.dll", "libwebp-7.dll", "libwebpdemux-2.dll", "libwmf-0-2-7.dll", "libwmflite-0-2-7.dll",
-                "liblzma-5.dll", "libzstd.dll")
+# what only those left out use: taken out when nothing else imports them. By
+# the library's name without its version: an MSYS2 update renamed
+# libx265-217.dll to libx265-224.dll (and added libhdr10plus), which then
+# stayed in the bundle with no licence text (16/12/2026)
+LOADERS_ONLY = frozenset(("libgnutls", "libnettle", "libhogweed", "libgmp", "libtasn1", "libidn2", "libunistring",
+                          "libp11-kit", "libheif", "libx265", "libhdr10plus", "libaom", "libdav1d", "libde265",
+                          "librav1e", "libSvtAv1Enc", "libavif", "libjxl", "libjxl_cms", "libjxl_threads", "libhwy",
+                          "libtiff", "libjbig", "libLerc", "libdeflate", "libyuv", "libsharpyuv", "libwebp",
+                          "libwebpdemux", "libwmf", "libwmflite", "liblzma", "libzstd"))
+
+
+def library_name(filename: str) -> str:
+    """"libx265-224.dll" -> "libx265": a DLL's name without its version."""
+    return re.sub(r"(-\d+)*\.dll$", "", filename, flags=re.IGNORECASE)
+
+
 REQUIRED = (
     "Scriba.exe", "scriba-cli.exe",
     "_internal/gi_typelibs/Gtk-4.0.typelib", "_internal/gi_typelibs/Adw-1.typelib",
@@ -143,7 +152,8 @@ def loaders(internal: Path) -> list[str]:
         cache.write_text("\n\n".join(kept), encoding="utf-8")
     while True:
         imported = {name.lower() for names in imports(internal).values() for name in names}
-        unused = [internal / n for n in LOADERS_ONLY if (internal / n).is_file() and n.lower() not in imported]
+        unused = [path for path in sorted(internal.glob("*.dll"))
+                  if library_name(path.name) in LOADERS_ONLY and path.name.lower() not in imported]
         if not unused:
             gio_modules = internal / "gio_modules"
             if gio_modules.is_dir():

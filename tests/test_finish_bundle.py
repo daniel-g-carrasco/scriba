@@ -15,6 +15,18 @@ finish = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(finish)
 
 
+class LoaderLibrariesTest(unittest.TestCase):
+    def test_a_loader_only_library_is_known_whatever_its_version_number(self):
+        # MSYS2 renamed libx265-217.dll to libx265-224.dll: it must still go
+        for name in ("libx265-217.dll", "libx265-224.dll", "libhdr10plus.dll", "libwmf-0-2-7.dll",
+                     "libp11-kit-0.dll", "libjxl_cms.dll"):
+            with self.subTest(name=name):
+                self.assertIn(finish.library_name(name), finish.LOADERS_ONLY)
+        for name in ("libgtk-4-1.dll", "libgstreamer-1.0-0.dll", "libpython3.14.dll"):
+            with self.subTest(name=name):
+                self.assertNotIn(finish.library_name(name), finish.LOADERS_ONLY)
+
+
 class LanguagesTest(unittest.TestCase):
     def test_every_interface_language_offered_keeps_its_catalogues_and_the_others_go(self):
         from scriba.app.interface_languages import LANGUAGES
