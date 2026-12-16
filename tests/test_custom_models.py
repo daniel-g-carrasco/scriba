@@ -145,6 +145,17 @@ class CustomTest(unittest.TestCase):
                 custom_models.usable(english, language)
             self.assertIn("English only", str(caught.exception))
         custom = custom_models.from_file(self.model_file())
+        import threading
+        from scriba.app.task import Cancelled
+        stop = threading.Event()
+        stop.set()
+        with self.assertRaises(Cancelled):
+            custom_models.usable(custom, "it", stop)
+        data = bytearray(Path(custom.path).read_bytes())
+        data[-1] ^= 1
+        Path(custom.path).write_bytes(data)
+        with self.assertRaisesRegex(custom_models.Unusable, "changed since it was added"):
+            custom_models.usable(custom, "it")
         Path(custom.path).write_bytes(ggml_model() + b"\0")
         with self.assertRaisesRegex(custom_models.Unusable, "changed since it was added"):
             custom_models.usable(custom, "it")

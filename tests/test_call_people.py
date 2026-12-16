@@ -46,8 +46,16 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(title, "Detected in the Teams call")
         self.assertEqual(subtitle.splitlines(), [
             "4 people, you included · Ada Example, Cora Example and Ida Example",
-            "The number is proposed in “How Many People”; after the transcription the names are proposed for the "
-            "voices."])
+            "After the transcription the names are proposed for the voices."])
+
+    def test_people_detected_and_voices_requested_are_distinct(self):
+        found = call_people.Read(people=16)
+        for choice, expected in ((None, "12"), (1, "1"), (12, "12"), (0, "counts the voices")):
+            count = call_people.proposed_count(choice, found, 0, 12)
+            text = call_people.said(found, count)[1]
+            self.assertIn("16 people", text)
+            self.assertIn(expected, text.splitlines()[1])
+        self.assertIn("off", call_people.said(found, 12, voices=False)[1])
 
     def test_a_file_without_the_calls_tags_reads_nothing(self):
         self.assertIsNone(call_people.read(media()))
@@ -73,8 +81,7 @@ class ReadTest(unittest.TestCase):
     def test_an_older_recording_says_only_the_call(self):
         found = call_people.read(media(3))
         self.assertEqual(found, call_people.Read("", 3, ()))
-        self.assertEqual(call_people.said(found), ("Detected in the call", "3 people, you included\n"
-                                                    "The number is proposed in “How Many People”."))
+        self.assertEqual(call_people.said(found), ("Detected in the call", "3 people, you included"))
 
     def test_an_unknown_source_is_not_taken_for_a_program(self):
         self.assertEqual(call_people.read(media(3, "zoom")).source, "")

@@ -475,3 +475,31 @@ class Store(Section):
         super().adopt(cfg, saved)
         if _state(saved).on_disk is not None:
             _state(cfg).on_disk = _state(saved).on_disk
+
+
+@dataclass(frozen=True)
+class WindowState:
+    """Normal window dimensions in logical pixels, independent of user preferences."""
+    width: int
+    height: int
+    maximized: bool
+    VERSION = 1
+
+    def save(self, path: Path) -> None:
+        atomic.write_json(path, {"version": self.VERSION, "width": self.width, "height": self.height,
+                                 "maximized": self.maximized}, keep_backup=False)
+
+    @classmethod
+    def load(cls, path: Path):
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+            if state["version"] != cls.VERSION:
+                return None
+            width, height = state["width"], state["height"]
+            maximized = state.get("maximized", False)
+            if (not all(type(n) is int and 0 < n < 2**31 for n in (width, height))
+                    or not isinstance(maximized, bool)):
+                return None
+            return cls(width, height, maximized)
+        except (OSError, ValueError, KeyError, TypeError):
+            return None

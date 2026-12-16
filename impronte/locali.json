@@ -1,4 +1,1 @@
-{
-  "tools/collect_sources.py": "Scriba preserves the historical PACKAGES.json command line for signed MSYS2 archives and custom runtimes. Remove the dispatch when every caller uses inventory receipts.",
-  "tools/make_icons.py": "The GTK 4.24 renderer skips prefixed SVG elements. Keep Scriba's validation of all its icon states and the prefixed_elements helper until the model has this check."
-}
+{}

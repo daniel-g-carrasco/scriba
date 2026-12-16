@@ -288,6 +288,17 @@ class ChainTest(unittest.TestCase):
         srt = Path(next(o.path for o in result.outputs if o.kind == "srt")).read_text(encoding="utf-8")
         self.assertIn("00:00:02,500 --> 00:00:04,500\nP1: Buongiorno a tutti.", srt)
 
+    def test_queued_glossaries_reach_the_engine_but_not_the_meeting_or_exports(self):
+        engines = StandIns(self)
+        terms = self.folder / "PrivateDictionary.txt"
+        terms.write_text("PrivateGlossary", encoding="utf-8")
+        result = jobs.run(jobs.Request(self.source, self.out, queue_job="example", terms=("PrivateMarker",),
+                                       term_files=(str(terms),)))
+        self.assertEqual(engines.calls["options"].terms, ("PrivateMarker", "PrivateGlossary"))
+        for path in [result.session, *(Path(output.path) for output in result.outputs)]:
+            self.assertNotIn(b"Private", path.read_bytes())
+        self.assertEqual(jobs.open_session(result.session, read_only=True)[0].header.terms, ())
+
     def test_the_files_of_terms_follow_the_meetings_terms_and_a_missing_one_is_said_not_fatal(self):
         engines = StandIns(self)
         trade = self.folder / "mestiere.txt"

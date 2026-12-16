@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
+import json
 import time
 import uuid
 from dataclasses import asdict, dataclass, replace
@@ -62,8 +64,39 @@ class Transcription:
     problem: str = ""
     published: Path | None = None
 
+    state: Path | None = None
+    fingerprint: str = ""
+    confirmation: bool = False
+
+    @staticmethod
+    def permit_path(journal, state):
+        key = hashlib.sha256(str(journal.path.resolve()).encode()).hexdigest()
+        return state / "queue" / (key + ".json")
+
+    def record(self):
+        options = _options(self.request, self.journal.folder)
+        return {"id": self.id, "folder": str(self.journal.folder.resolve()), "sha256": self.fingerprint,
+                "request": json.loads(json.dumps(options))}
+
+    def authorise(self):
+        atomic.write_json(self.permit_path(self.journal, self.state), self.record(), keep_backup=False)
+
     @classmethod
-    def from_checkpoint(cls, journal, data):
+    def permit(cls, journal, state):
+        if state is not None:
+            try:
+                data = json.loads(cls.permit_path(journal, state).read_text("utf-8"))
+                if isinstance(data, dict):
+                    return data
+            except (OSError, ValueError):
+                return {}
+        return {}
+
+    def approved(self):
+        return self.permit(self.journal, self.state) == self.record()
+
+    @classmethod
+    def from_checkpoint(cls, journal, data, state=None):
         stored = data.get("transcription")
         if stored is None:
             return None
@@ -72,9 +105,39 @@ class Transcription:
         if (not isinstance(identifier, str) or not identifier or type(order) is not int or order <= 0
                 or len(revision) != 2 or any(type(value) is not int for value in revision)):
             raise ValueError("invalid transcription request")
-        return cls(journal, identifier, order, revision,
-                   _decode(stored["request"], journal.folder), stored.get("problem", ""),
-                   (journal.folder / path).resolve() if path else None)
+        permit = cls.permit(journal, state)
+        options = stored.get("request")
+        if options is None:
+            source = stored["source"]
+            if not path and permit.get("id") == identifier and "request" in permit:
+                options = dict(permit["request"], source=source)
+            else:
+                options = dict(asdict(jobs.Request(Path(source))), source=source)
+        request = _decode(options, journal.folder)
+        resources = [str(Path(p).resolve()) for p in request.term_files]
+        if request.custom:
+            resources.append(str(Path(request.custom.path).resolve()))
+        payload = [str(journal.path.resolve()), identifier, order, revision, _options(request, journal.folder), resources]
+        digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+        if not all(isinstance(value, str) for value in (request.model, *request.terms, *request.term_files,
+                                                       stored.get("problem", ""))):
+            raise ValueError("invalid transcription text")
+        item = cls(journal, identifier, order, revision, request, stored.get("problem", ""),
+                   (journal.folder / path).resolve() if path else None, state, digest)
+        if item.pending and permit != item.record():
+            return replace(item, confirmation=True, problem=_("Review this request before resuming."))
+        return item
+
+    def review(self):
+        request = self.request
+        model = request.custom.path if request.custom else request.model
+        terms = ", ".join((*request.terms, *request.term_files))
+        return "\n".join((
+            _("File: {path}").format(path=request.source),
+            _("Folder for the Files") + " · " + str(request.out or request.home or request.source.parent),
+            _("model: {model}").format(model=model),
+            _("Terms given: {terms}").format(terms=terms or _("none")),
+        ))
 
     @property
     def pending(self):
@@ -85,14 +148,20 @@ class Transcription:
         return "transcribe", self.id
 
 
+def eligible(folder):
+    return not folder.name.startswith(".") and not folder.is_symlink() and folder.is_dir()
+
+
 def _find_meeting(source, root):
     scope = meeting_folders.find(source.parent)
-    if scope is not None and not scope[1].external_source:
+    if scope is not None and not scope[1].external_source and eligible(scope[0]):
         folder = scope[0]
-    elif source.parent != root and source.parent.parent == root:
+    elif source.parent.parent == root and eligible(source.parent):
         folder = source.parent
     else:
-        folder = jobs.home_folder(source, root)
+        folder = jobs.home_folder(source, root, source.stem.lstrip(".") or "audio")
+        if folder.name.startswith("."):
+            raise Failure(_("The saved recording could not be read."), str(folder))
     folder.mkdir(parents=True, exist_ok=True)
     if folder.is_symlink():
         raise Failure(_("The saved recording could not be read."), str(folder))
@@ -123,32 +192,37 @@ def enqueue(request, root, state):
             if not journal.path.is_file():
                 journal.save("done", (), 0)
             data = journal.read()
-            current = Transcription.from_checkpoint(journal, data)
+            current = Transcription.from_checkpoint(journal, data, state)
             revision = _revision(source)
             if current is not None and current.pending:
                 if current.revision == revision and _options(request, journal.folder) == _options(
                         current.request, journal.folder):
                     data["transcription"].pop("problem", None)
-                    atomic.write_json(journal.path, data)
-                    return Transcription.from_checkpoint(journal, data)
+                    return _submitted(journal, data, state)
                 raise Failure(_("This meeting already has a transcription queued."), str(source))
             data["transcription"] = {"id": uuid.uuid4().hex, "order": time.time_ns(), "revision": revision,
                                      "request": _options(request, journal.folder)}
-            atomic.write_json(journal.path, data)
-            return Transcription.from_checkpoint(journal, data)
+            return _submitted(journal, data, state)
 
 
-def catalogue(root):
+def _submitted(journal, data, state):
+    item = Transcription.from_checkpoint(journal, data, state)
+    item.authorise()
+    _save(journal, data, item)
+    return replace(item, confirmation=False, problem="")
+
+
+def catalogue(root, *, state=None):
     if not root.is_dir():
         return []
     found = []
     for folder in root.iterdir():
-        if not folder.is_dir() or folder.is_symlink() or folder.name.startswith("."):
+        if not eligible(folder):
             continue
         for journal in recovery.journals(folder):
             try:
-                item = Transcription.from_checkpoint(journal, journal.read())
-            except (OSError, KeyError, TypeError, ValueError):
+                item = Transcription.from_checkpoint(journal, journal.read(), state)
+            except (OSError, KeyError, TypeError, ValueError, AttributeError):
                 continue  # the recording catalogue separately reports bad recording checkpoints
             if item is not None:
                 found.append(item)
@@ -167,6 +241,21 @@ def _located(item):
     return journal
 
 
+def _save(journal, data, item):
+    """Only a locator travels with the meeting. Also retire legacy options in the backup."""
+    saved = data.get("transcription")
+    if saved is not None:
+        saved.pop("request", None)
+        saved["source"] = _options(item.request, journal.folder)["source"]
+        if saved.get("published"):
+            saved["source"] = item.request.source.name
+    backup = journal.path.with_name(journal.path.name + ".bak")
+    atomic.write_json(journal.path, data, keep_backup=False)
+    atomic.write_json(backup, data, keep_backup=False)
+    if item.state and (saved is None or saved.get("published")):
+        item.permit_path(journal, item.state).unlink(missing_ok=True)
+
+
 def _write(item, update):
     journal = _located(item)
     with journal.lock():
@@ -174,8 +263,11 @@ def _write(item, update):
         saved = data.get("transcription")
         if saved is None or saved.get("id") != item.id or saved.get("published"):
             return False
+        current = Transcription.from_checkpoint(journal, data, item.state)
+        if current.fingerprint != item.fingerprint:
+            return False
         update(data, saved, journal)
-        atomic.write_json(journal.path, data)
+        _save(journal, data, item)
         return True
 
 
@@ -183,14 +275,22 @@ def discard(item):
     return _write(item, lambda data, _saved, _journal: data.pop("transcription"))
 
 
-def retry(item):
-    return _write(item, lambda _data, saved, _journal: saved.pop("problem", None))
+def retry(item, *, confirmed=False):
+    if not confirmed and not item.approved():
+        return False
+
+    def clear(_data, saved, _journal):
+        if confirmed:
+            item.authorise()
+        saved.pop("problem", None)
+
+    return _write(item, clear)
 
 
 def _match(item):
     journal = _located(item)
-    current = Transcription.from_checkpoint(journal, journal.read())
-    if current is None or current.id != item.id:
+    current = Transcription.from_checkpoint(journal, journal.read(), item.state)
+    if current is None or not current.pending or current.problem or current.fingerprint != item.fingerprint:
         raise Cancelled()
     return current
 
@@ -203,7 +303,7 @@ def _existing(item):
             if path.name.startswith(".") or path.is_symlink():
                 continue
             try:
-                stored = session.load(path)
+                stored = session.load(path, limit=session.INDEX_BYTES)
             except session.SessionError:
                 continue
             if (stored.options.get("queue_job") == item.id

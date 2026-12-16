@@ -1,5 +1,21 @@
 # Novità di Scriba
 
+## [0.1.25] - 2026-12-16
+
+### Modifiche
+- Riunioni è la terza vista accanto a Registra e Trascrivi, con un contatore delle riunioni che chiedono qualcosa. Le azioni si fanno dalla riga, anche da tastiera, e un elenco di migliaia di riunioni si apre subito.
+- Il taglio controlla subito i valori scritti a mano e mostra i millesimi di secondo.
+
+### Correzioni
+- In pausa Scriba non legge più i nomi dei partecipanti né i dati della call, e l’audio della pausa resta fuori dalle tracce salvate.
+- I modelli Whisper personalizzati vengono controllati sul contenuto prima di usarli.
+- Una trascrizione interrotta riprende solo con un permesso salvato nel proprio profilo.
+- Le trascrizioni in coda mantengono il loro ordine, partono una volta sola e restano disponibili anche se un’altra sorgente sparisce; i glossari in attesa non finiscono nelle esportazioni.
+- Gli aggiornamenti cancellano solo gli installer scaricati e verificati da Scriba, riconosciuti dal percorso esatto e dall’identità del file.
+- Le segnalazioni di errore nascondono la cartella dell’utente.
+- Le impostazioni si salvano senza bloccare la finestra e sono tutte scritte prima della chiusura.
+- I presenti alla call non si confondono più con il numero di voci scelto per la trascrizione.
+
 ## [0.1.24] - 2026-12-16
 
 ### Correzioni

@@ -1,8 +1,8 @@
-"""The main window: Record and Transcribe, and the Result pushed on top.
+"""The main window: Record, Transcribe and Meetings, with the Result pushed on top.
 
 The layout is libadwaita's for an app with a few top-level views and a
 detail: an Adw.NavigationView whose first page holds an Adw.ViewStack
-(Record first, then Transcribe; the view switcher is the header bar's
+(Record, Transcribe and Meetings; the view switcher is the header bar's
 title, and in a narrow window an Adw.ViewSwitcherBar at the bottom takes
 its place), and the Result as a second page with its back button. The
 models' download and the work are states of the Transcribe view, not
@@ -19,9 +19,6 @@ app's icon).
 
 from __future__ import annotations
 
-import json
-import os
-
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -29,6 +26,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, Gtk  # noqa: E402
 
 from scriba import APP_NAME, WINDOWS  # noqa: E402
+from scriba.app.settings import WindowState  # noqa: E402
 from scriba.app.meeting_work import MeetingWork  # noqa: E402
 from scriba.i18n import _  # noqa: E402
 
@@ -43,8 +41,7 @@ from .transcribe import TranscribePage  # noqa: E402
 from .ui import drive_meeting_work, file_dialog_done, header_bar, report, run_in_thread  # noqa: E402
 from .ui import open_path as ui_open_path  # noqa: E402
 
-STATE_VERSION = 1       # window.json of another layout is ignored
-NARROW = "max-width: 500sp"     # under this the view switcher goes to the bottom of the window
+NARROW = "max-width: 640sp"     # under this the view switcher goes to the bottom of the window
 # the kinds of file the dialog offers first; any file can still be chosen
 MEDIA_TYPES = ("audio/*", "video/*")
 MEDIA_SUFFIXES = ("mkv", "mp4", "m4a", "mp3", "wav", "webm", "ogg", "opus", "flac", "mov", "aac", "wma")
@@ -108,6 +105,8 @@ class MainWindow(_WindowBase):
         main = self.nav.get_visible_page() is self.nav.find_page("main")
         if main and not self.result.busy:
             self.result.release_name_draft()
+        if main and self.views.get_visible_child_name() == "meetings":
+            self.meetings.refresh(force=True)
         self.record.shown(self.on_screen() and main and self.views.get_visible_child_name() == "record")
         self.page_changed()
 
@@ -163,16 +162,24 @@ class MainWindow(_WindowBase):
         self.views = Adw.ViewStack()
         self.views.add_titled_with_icon(self.record, "record", _("Record"), "media-record-symbolic")
         self.views.add_titled_with_icon(self.transcribe, "transcribe", _("Transcribe"), "document-edit-symbolic")
+        self.meetings.view = self.views.add_titled_with_icon(
+            self.meetings, "meetings", _("Meetings"), "folder-documents-symbolic")
         # the switcher is the title; in a narrow window a bar at the bottom
         # takes its place (libadwaita's own pattern, through a breakpoint)
         self.switcher = Adw.ViewSwitcher(stack=self.views, policy=Adw.ViewSwitcherPolicy.WIDE)
         header.set_title_widget(self.switcher)
         self.switcher_bar = Adw.ViewSwitcherBar(stack=self.views)
+        shortcuts = Gtk.ShortcutController()
+        shortcuts.set_scope(Gtk.ShortcutScope.MANAGED)
+        for index, name in enumerate(("record", "transcribe", "meetings"), 1):
+            shortcuts.add_shortcut(Gtk.Shortcut.new(
+                Gtk.ShortcutTrigger.parse_string(f"<Control>{index}"),
+                Gtk.CallbackAction.new(lambda _widget, _args, target=name: self._select_view(target))))
+        view.add_controller(shortcuts)
         self.open_button = Gtk.Button(icon_name="document-open-symbolic", tooltip_text=_("Open a Recording or Meeting…"))
         self.open_button.connect("clicked", lambda *_: self.choose_file())
         header.pack_start(self.open_button)
         header.pack_end(self.menu_button())
-        header.pack_end(self.meetings.button)
         view.add_top_bar(header)
         # a newer version: said here for as long as it is there, whatever
         # else announced it (a notification is gone in a few seconds)
@@ -196,12 +203,14 @@ class MainWindow(_WindowBase):
         self.nav.pop_to_tag("main")
         self.nav.push(self.models)
 
+    def _select_view(self, name):
+        self.views.set_visible_child_name(name)
+        self.views.get_visible_child().child_focus(Gtk.DirectionType.TAB_FORWARD)
+        return True
+
     def show_meetings(self):
-        if self.nav.find_page("meetings") is None:
-            self.nav.add(self.meetings)
-        self.meetings.refresh(force=True)
-        self.nav.push(self.meetings)
-        self._view_changed()
+        self.nav.pop_to_tag("main")
+        self.views.set_visible_child_name("meetings")
 
     def show_record(self):
         self.nav.pop_to_tag("main")
@@ -241,10 +250,7 @@ class MainWindow(_WindowBase):
         self.toasts.add_toast(Adw.Toast(use_markup=False, title=text, timeout=5))
 
     def show_update_toast(self, version: str, asked) -> None:
-        toast = Adw.Toast(use_markup=False, title=update_widgets.update_title(APP_NAME, version),
-                          button_label=_("Update…"), timeout=5)
-        toast.connect("button-clicked", lambda *_: asked())
-        self.toasts.add_toast(toast)
+        self.toasts.add_toast(update_widgets.update_toast(APP_NAME, version, asked))
 
     def settings_changed(self) -> None:
         """A preference changed: what the page shows from it, again."""
@@ -276,7 +282,7 @@ class MainWindow(_WindowBase):
         dialog.set_filters(filters)
         dialog.set_default_filter(media)
         last = self.app.cfg.last_folder
-        if last and os.path.isdir(last):
+        if last:
             dialog.set_initial_folder(Gio.File.new_for_path(last))
 
         dialog.open(self, None, file_dialog_done(self, "open_finish", self.open_path))
@@ -359,31 +365,28 @@ class MainWindow(_WindowBase):
         super().destroy()
 
     def _restore_state(self) -> None:
-        try:
-            with open(self._state_file, encoding="utf-8") as f:
-                state = json.load(f)
-            if state.get("version") != STATE_VERSION:
-                return
-            self.set_default_size(int(state["width"]), int(state["height"]))
-            if state.get("maximized"):
-                if WINDOWS:     # by Windows, not by GTK: see gui/winquirks.py
-                    from . import winquirks
-                    winquirks.maximize_at_start(self)
-                else:
-                    self.maximize()
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            pass
+        state = WindowState.load(self._state_file)
+        if state is None:
+            return
+        self.set_default_size(state.width, state.height)
+        if state.maximized:
+            if WINDOWS:
+                from . import winquirks
+                winquirks.maximize_at_start(self)
+            else:
+                self.maximize()
 
     def save_state(self) -> bool:
         width, height = self.get_default_size()
         if WINDOWS:     # not the maximized size the workaround lends to GTK while maximized
             from . import winquirks
             width, height = winquirks.normal_size(self)
-        state = {"version": STATE_VERSION, "width": width, "height": height, "maximized": self.is_maximized()}
-        try:
-            self._state_file.parent.mkdir(parents=True, exist_ok=True)
-            self._state_file.write_text(json.dumps(state), encoding="utf-8")
-        except OSError as error:
-            report("saving the window state", error)
-            return False
+        state = WindowState(width, height, self.is_maximized())
+        path = self._state_file
+
+        def saved(_result, error):
+            if error is not None:
+                self.app._settings_error(error)
+
+        run_in_thread(lambda: state.save(path), saved)
         return True

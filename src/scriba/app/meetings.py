@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from scriba import APP_NAME
 from scriba.app import config, interface_languages, jobs, meeting_folders, recovery, transcript_queue
 from scriba.app.engines import ffmpeg
+from scriba.app.log import complain
 from scriba.app.task import Failure
 from scriba.core import meeting_state, speakers, timeline
 from scriba.data import edits, session
@@ -61,6 +62,14 @@ class Meeting:
     position: int = 0
 
     @property
+    def identity(self):
+        if self.transcription:
+            return self.folder, self.transcription.id
+        if self.journal:
+            return self.folder, self.journal.meeting_id
+        return self.folder, self.path or self.source
+
+    @property
     def state(self) -> meeting_state.State:
         audio_work = self.work is not None and self.work.estimate is not None
         pending = self.transcription is not None and self.transcription.pending
@@ -91,7 +100,7 @@ class Capture:
     finishing: bool = False
 
 
-def _meeting(folder: Path, path: Path | None, source: Path | None = None, *, probe=True) -> Meeting:
+def _meeting(folder: Path, path: Path | None, source: Path | None = None, *, probe=True, fallback=None) -> Meeting:
     stored = session.load(path) if path is not None else None
     state = meeting_folders.read(folder)
     when = _dated(folder.name) or (_dated(source.stem) if source else None)
@@ -101,7 +110,7 @@ def _meeting(folder: Path, path: Path | None, source: Path | None = None, *, pro
         except ValueError:
             pass
     if when is None:
-        when = datetime.datetime.fromtimestamp((source or path or folder).stat().st_mtime)
+        when = fallback or datetime.datetime.fromtimestamp((source or path or folder).stat().st_mtime)
     title = state.title if state and state.target else stored.extra.get("meeting_title", "") if stored else ""
     if not isinstance(title, str) or not title:
         title = folder.name[len(when.strftime(DATE_FORMAT)):].strip() if _dated(folder.name) else folder.name
@@ -128,7 +137,7 @@ def _sessions(folder: Path, nested: bool) -> list[Path]:
             if path.name.startswith(".") or path.is_symlink():
                 continue
             try:
-                session.load(path)
+                session.load(path, limit=session.INDEX_BYTES)
             except session.SessionError:
                 continue
             found.append(path)
@@ -154,7 +163,7 @@ def list_meetings(root: Path, *, probe=True) -> list[Meeting]:
         return []
     meetings = []
     for path in root.iterdir():
-        if path.is_dir() and not path.is_symlink() and not path.name.startswith("."):
+        if transcript_queue.eligible(path):
             found = in_folder(path, probe=probe)
         elif path.suffix.lower() == ".mka" and path.is_file() and not path.is_symlink():
             found = in_folder(root, path.resolve(), probe=probe)
@@ -169,12 +178,23 @@ def _order(item: Meeting):
     return item.date, item.title.casefold(), str(item.folder)
 
 
-def catalogue(root: Path, *, capture: Capture | None = None, running=None, waiting=(), previous_roots=()) -> list[Meeting]:
+def catalogue(root: Path, *, state=None, capture: Capture | None = None, running=None, waiting=(), previous_roots=()) -> list[Meeting]:
     """Include incomplete recordings without probing any media."""
     root = root.resolve()
     saved = list_meetings(root, probe=False)
     by_folder = {item.folder: item for item in saved if item.folder != root}
-    roots = dict.fromkeys((root, *(Path(path).resolve() for path in previous_roots)))
+    roots = {root}
+    pending = recovery.pending(root, include_unavailable=True)
+    transcripts = transcript_queue.catalogue(root, state=state)
+    for path in previous_roots:
+        try:
+            location = Path(path).resolve()
+            if location not in roots:
+                roots.add(location)
+                pending.extend(recovery.pending(location, include_unavailable=True))
+                transcripts.extend(entry for entry in transcript_queue.catalogue(location, state=state) if entry.pending)
+        except OSError as error:
+            complain("reading previous meeting folder", error)
     works = {job.journal.meeting_id: job for job in (*waiting, running)
              if job is not None and job.journal is not None}
     current = capture.journal if capture is not None else None
@@ -182,8 +202,7 @@ def catalogue(root: Path, *, capture: Capture | None = None, running=None, waiti
     if current is not None:
         local.append(current)
     owned_paths = {journal.path for journal in local}
-    journals = {item.meeting_id: item for location in roots
-                for item in recovery.pending(location, include_unavailable=True) if item.path not in owned_paths}
+    journals = {item.meeting_id: item for item in pending if item.path not in owned_paths}
     journals.update((journal.meeting_id, journal) for journal in local)
     active = []
     for journal in journals.values():
@@ -194,31 +213,35 @@ def catalogue(root: Path, *, capture: Capture | None = None, running=None, waiti
         work = works.get(journal.meeting_id)
         active.append(replace(item, journal=journal, capture=capture if journal is current else None,
                               work=work, queued=work is not None and work is not running))
-    transcripts = [entry for location in roots for entry in transcript_queue.catalogue(location)
-                   if location == root or entry.pending]
     transcript_work = {job.transcript.id: job for job in (*waiting, running)
                        if job is not None and job.transcript is not None}
+    requests = []
     position = 0
     for entry in sorted(transcripts, key=lambda task: (task.order, task.id)):
         if not entry.pending and (entry.published is None or not entry.published.is_file()):
             continue
         folder = entry.journal.folder
+        if entry.pending and not entry.request.source.is_file():
+            entry = replace(entry, problem=_("The saved recording could not be read."))
         work = transcript_work.get(entry.id)
         queued = entry.pending and (work is None or work is not running)
         position += int(queued and not entry.problem)
-        index = next((i for i, item in enumerate(active) if item.folder == folder), None)
-        item = active[index] if index is not None else by_folder.pop(folder, None)
+        item = by_folder.pop(folder, None)
         if item is None:
-            item = _meeting(folder, entry.published, entry.request.source, probe=False)
-        item = replace(item, transcription=entry, source=entry.request.source, path=entry.published or item.path,
-                       work=item.work or work, queued=item.queued or queued, position=position if queued else 0)
-        if index is None:
-            active.append(item)
+            try:
+                item = _meeting(folder, entry.published, entry.request.source, probe=False, fallback=entry.journal.when)
+            except (session.SessionError, OSError) as error:
+                complain("reading transcription", error)
+                continue
+        row = replace(item, transcription=entry, source=entry.request.source, path=entry.published or item.path,
+                      work=work, queued=queued, position=position if queued else 0)
+        if entry.pending:
+            requests.append(replace(row, title=entry.request.source.name))
         else:
-            active[index] = item
+            active.append(row)
     managed_sources = {task.request.source for task in transcripts}
     loose = (item for item in saved if item.folder == root and item.source not in managed_sources)
-    return sorted([*active, *by_folder.values(), *loose], key=_order, reverse=True)
+    return requests + sorted([*active, *by_folder.values(), *loose], key=_order, reverse=True)
 
 
 def resolve(query: str, root: Path) -> Meeting:

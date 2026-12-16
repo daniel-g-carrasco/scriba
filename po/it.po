@@ -3019,16 +3019,6 @@ msgstr[0] "{n} persona, te compreso"
 msgstr[1] "{n} persone, te compreso"
 
 #: src/scriba/app/call_people.py
-#, python-brace-format
-msgid "The number is proposed in “{row}”; after the transcription the names are proposed for the voices."
-msgstr "Il numero è proposto in “{row}”; dopo la trascrizione i nomi verranno proposti per le voci."
-
-#: src/scriba/app/call_people.py
-#, python-brace-format
-msgid "The number is proposed in “{row}”."
-msgstr "Il numero è proposto in “{row}”."
-
-#: src/scriba/app/call_people.py
 msgid "After the transcription the names are proposed for the voices."
 msgstr "Dopo la trascrizione i nomi verranno proposti per le voci."
 
@@ -3060,11 +3050,6 @@ msgstr "{size} nella cartella dei modelli di Scriba che nessun modello di questa
 #: src/scriba/gui/meetings_page.py
 msgid "Meetings"
 msgstr "Riunioni"
-
-#: src/scriba/gui/meetings_page.py
-#, python-brace-format
-msgid "Meetings ({count})"
-msgstr "Riunioni ({count})"
 
 #: src/scriba/gui/meetings_page.py
 msgid "In Progress"
@@ -3181,3 +3166,21 @@ msgstr "Questo file non contiene tracce audio."
 
 msgid "The audio could not be decoded."
 msgstr "Impossibile decodificare l’audio."
+
+msgid "Review this request before resuming."
+msgstr "Controlla la richiesta prima di riprendere."
+
+msgid "Resume Transcription?"
+msgstr "Riprendere la trascrizione?"
+
+msgid "Use mm:ss.sss within the recording. End must follow start."
+msgstr "Usa mm:ss.sss entro la durata della registrazione. La fine deve seguire l’inizio."
+
+msgid "Selected voice count: {count}"
+msgstr "Voci da distinguere: {count}"
+
+msgid "Voice identification is off."
+msgstr "Distinzione delle voci disattivata."
+
+msgid "The meeting file is too large: {name}"
+msgstr "File della riunione troppo grande: {name}"

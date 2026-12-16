@@ -65,9 +65,10 @@ class ErrorLogTest(unittest.TestCase):
     def test_the_report_of_a_problem_names_the_file(self):
         state = self.path.parent
         paths = Paths(state.parent / "config", state, state.parent / "data")
-        line = [x for x in diagnostics.summary("Scriba", "0", Config(), paths, "GTK").splitlines()
-                if x.startswith("errors:")]
-        self.assertEqual([f"errors: {self.path} (none)"], line)
+        report = diagnostics.summary("Scriba", "0", Config(), paths, "GTK", home=state.parent)
+        line = [x for x in report.splitlines() if x.startswith("errors:")]
+        self.assertEqual([f"errors: {Path('~') / 'state' / 'errors.log'} (none)"], line)
+        self.assertNotIn(str(state.parent), report)
 
 
 if __name__ == "__main__":

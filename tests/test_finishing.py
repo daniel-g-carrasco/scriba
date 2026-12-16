@@ -52,6 +52,14 @@ class CutProposalTest(unittest.TestCase):
         with patch.object(finishing, "wall_time", return_value=128):
             self.assertEqual(answered.selection(), (0, 60))
 
+    def test_a_legacy_subsecond_cut_has_the_same_limits_on_disk_and_when_answered(self):
+        choice = CutProposal.create((0.0001, 0.0002), 0.6, None)
+        self.assertEqual(CutProposal.load(asdict(choice)), choice)
+        for interval in ((0, 0.7), (0.5, 0.5), (False, 0.2), (0.2, float("nan"))):
+            self.assertFalse(choice.accepts(interval))
+            with self.assertRaises(ValueError):
+                CutProposal.load({**asdict(choice), "answer": interval})
+
     def test_after_two_minutes_the_call_is_kept(self):
         with patch.object(finishing, "wall_time", return_value=8):
             choice = CutProposal.create((10, 30), 60, (10, 30))

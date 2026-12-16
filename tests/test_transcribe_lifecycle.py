@@ -114,7 +114,8 @@ class TranscribeLifecycleTest(unittest.TestCase):
         self.page.settings_changed()
         self.assertEqual(self.page.request().speaker_count, 4)
         self.page.open(str(self.source))
-        self.assertTrue(_setup.spin(lambda: self.page.media is not None))
+        self.assertTrue(_setup.spin(lambda: ui.activities.active_count == 0))
+        self.assertIsNotNone(self.page.media)
         self.assertEqual(self.page.request().speaker_count, 4)
         self.page.automatic_row.set_active(True)
         self.page.settings_changed()
@@ -173,7 +174,7 @@ class TranscribeLifecycleTest(unittest.TestCase):
 
         with mock.patch.object(self.backend, "inspect", side_effect=inspect):
             self.page.open(str(self.source))
-            self.assertTrue(entered.wait(3))
+            self.assertTrue(_setup.spin(entered.is_set, 3))
             self.app.closing = True
             self.page.stop_all()
             self.assertIsNotNone(cancellations[0])
@@ -316,7 +317,8 @@ class TranscribeLifecycleTest(unittest.TestCase):
                 replacement = self.folder / "replacement.wav"
                 replacement.write_bytes(b"another fixture")
                 self.page.open(str(replacement))
-                self.assertEqual(self.page.source, replacement)
+                self.assertTrue(_setup.spin(lambda: self.page.source == replacement, 3))
+                self.assertEqual(started, [])
             else:
                 self.page.cancel()
             release.set()

@@ -62,6 +62,15 @@ class App(unittest.TestCase):
         self.assertEqual((self.root / "site" / "icon.png").read_bytes(), b"PNG256")
         self.assertIn("site/icon.png", out.getvalue())
 
+    def test_a_prefixed_element_in_an_icon_variant_is_detected_before_rendering(self):
+        variant = self.svg.with_name(self.svg.stem + "-busy.svg")
+        variant.write_text('<svg xmlns:s="http://www.w3.org/2000/svg"><s:defs/></svg>', encoding="utf-8")
+        run = subprocess.run([sys.executable, str(self.root / "tools" / "make_icons.py")], capture_output=True,
+                             text=True)
+        self.assertEqual(run.returncode, 1)
+        self.assertIn(variant.name, run.stderr)
+        self.assertFalse(self.png(64).exists())
+
     def test_from_the_command_line(self):
         try:
             import gi

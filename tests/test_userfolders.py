@@ -38,6 +38,24 @@ class TheSnapshot(unittest.TestCase):
         for name in ("kept.txt", "changed.txt", "gone.txt"):
             (self.root / name).write_text("a", encoding="utf-8")
 
+    def test_a_windows_junction_is_never_scanned(self):
+        with mock.patch.object(os, "lstat", return_value=mock.Mock(
+                st_mode=self.root.stat().st_mode, st_file_attributes=0x400)), mock.patch.object(os, "scandir") as scan:
+            self.assertFalse(_userfolders.snapshot([self.root]))
+            scan.assert_not_called()
+
+    def test_a_link_to_another_folder_is_not_traversed(self):
+        other = self.root.parent / "elsewhere"
+        other.mkdir()
+        (other / "private.txt").write_text("private", encoding="utf-8")
+        link = self.root / "redirect"
+        try:
+            link.symlink_to(other, target_is_directory=True)
+        except OSError as error:
+            self.skipTest(str(error))
+        self.assertFalse(_userfolders.snapshot([link]))
+        self.assertNotIn(str(link / "private.txt"), _userfolders.snapshot([self.root]))
+
     def test_nothing_done_is_nothing_seen(self):
         before = _userfolders.snapshot([self.root])
         self.assertEqual(_userfolders.changes(before, _userfolders.snapshot([self.root])), [])

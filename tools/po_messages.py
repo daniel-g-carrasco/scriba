@@ -2,6 +2,10 @@
 
 from runpy import run_path
 
+NOT_TRANSLATIONS = {
+    ("src/scriba/app/interface_languages.py", "LANGUAGES"): "Language codes and autonyms for the interface selector",
+}
+
 
 def messages(root):
     source = root / "src/scriba/core/speech_languages.py"

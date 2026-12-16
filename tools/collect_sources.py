@@ -5,11 +5,14 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import hashlib
 import json
+import os
+import re
+import shutil
 import subprocess
-import sys
 import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
@@ -104,14 +107,72 @@ def only(metadata, key):
     return choices[0]
 
 
+def public_keyring(data):
+    """Decode the concatenated public key blocks shipped by MSYS2."""
+    if b"PRIVATE KEY" in data:
+        raise SourceError("a public keyring is required")
+    if b"-----BEGIN PGP PUBLIC KEY BLOCK-----" not in data:
+        return data
+    blocks = re.findall(rb"-----BEGIN PGP PUBLIC KEY BLOCK-----(.*?)-----END PGP PUBLIC KEY BLOCK-----",
+                        data, re.DOTALL)
+    if not blocks:
+        raise SourceError("empty public keyring")
+    packets = []
+    for block in blocks:
+        lines = (line.strip() for line in block.splitlines())
+        body = b"".join(line for line in lines if line and b":" not in line and not line.startswith(b"="))
+        packets.append(base64.b64decode(body, validate=True))
+    return b"".join(packets)
+
+
 def verify_signature(file, signature, keyring, gpgv):
     if keyring is None or not keyring.is_file():
         raise SourceError("a trusted MSYS2 public keyring is required")
     with tempfile.TemporaryDirectory(prefix="source-signature-") as home:
-        result = subprocess.run([gpgv, "--homedir", home, "--keyring", str(keyring.resolve()),
-                                 str(signature), str(file)], capture_output=True)
-    if result.returncode:
+        # MSYS2 gpgv interprets a Windows drive letter in --keyring as a URL.
+        (Path(home) / "msys2.gpg").write_bytes(public_keyring(keyring.read_bytes()))
+        result = subprocess.run([gpgv, "--homedir", ".", "--keyring", "./msys2.gpg",
+                                 "--status-fd", "1", str(signature.resolve()), str(file.resolve())],
+                                cwd=home, capture_output=True)
+    fingerprints = re.findall(rb"^\[GNUPG:\] VALIDSIG ([0-9A-Fa-f]{40,64})\b", result.stdout, re.MULTILINE)
+    rejected = re.search(rb"^\[GNUPG:\] (BADSIG|ERRSIG|REVKEYSIG|EXPSIG|EXPKEYSIG|NO_PUBKEY)\b",
+                         result.stdout, re.MULTILINE)
+    if result.returncode or rejected or len(fingerprints) != 1:
         raise SourceError(f"signature rejected for {file.name}")
+
+
+def git_source_hashes(source, name, commit, algorithms, zstd):
+    """Hash a makepkg Git source without using configuration from its snapshot."""
+    with tempfile.TemporaryDirectory(prefix="source-git-") as work:
+        root = Path(work)
+        (root / "objects/pack").mkdir(parents=True)
+        (root / "refs/heads").mkdir(parents=True)
+        (root / "HEAD").write_text(f"{commit}\n", encoding="ascii")
+        with tar_reader(source, zstd) as archive:
+            for entry in archive:
+                part = entry.name.removeprefix(name + "/")
+                if part == entry.name or not re.fullmatch(
+                    r"objects/(?:pack/pack-[0-9a-f]{40}\.(?:idx|pack)|[0-9a-f]{2}/[0-9a-f]{38})", part
+                ):
+                    continue
+                if not entry.isfile():
+                    raise SourceError(f"non-file Git object in {name}: {part}")
+                target = root / part
+                target.parent.mkdir(exist_ok=True)
+                with archive.extractfile(entry) as incoming, target.open("xb") as outgoing:
+                    shutil.copyfileobj(incoming, outgoing)
+        env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+               "GIT_ATTR_NOSYSTEM": "1", "GIT_NO_REPLACE_OBJECTS": "1",
+               "GIT_OBJECT_DIRECTORY": str(root / "objects"), "GIT_ALTERNATE_OBJECT_DIRECTORIES": ""}
+        command = ["git", "-c", "core.abbrev=no", "--git-dir", work, "archive", "--format", "tar", commit]
+        hashes = {algorithm: hashlib.new(algorithm) for algorithm in algorithms}
+        with subprocess.Popen(command, stdout=subprocess.PIPE, env=env) as archive:
+            while chunk := archive.stdout.read(CHUNK):
+                for hasher in hashes.values():
+                    hasher.update(chunk)
+            if archive.wait():
+                raise SourceError(f"cannot read the pinned Git commit in {name}: {commit}")
+    return {algorithm: hasher.hexdigest() for algorithm, hasher in hashes.items()}
 
 
 def verify_msys2(component, rows, directory, receipt, keyring, gpgv, zstd):
@@ -140,10 +201,10 @@ def verify_msys2(component, rows, directory, receipt, keyring, gpgv, zstd):
     src = fields(text[srcinfo])
     epoch = src.get("epoch", ["0"])[0]
     version = (f"{epoch}:" if epoch != "0" else "") + only(src, "pkgver") + "-" + only(src, "pkgrel")
-    if only(src, "pkgbase") != str(base) or version != component["version"]:
+    if only(src, "pkgbase") != str(base) or version != component["version"].replace("~", ":", 1):
         raise SourceError("source package base or version differs from binary")
 
-    expected = {}
+    expected, git_sources = {}, {}
     for suffix in ("", "_x86_64"):
         declared = src.get("source" + suffix, [])
         sums = {algorithm: src[key + suffix] for key, algorithm in CHECKSUMS.items() if key + suffix in src}
@@ -153,18 +214,37 @@ def verify_msys2(component, rows, directory, receipt, keyring, gpgv, zstd):
             alias, sep, url = name.partition("::")
             filename = alias if sep else unquote(PurePosixPath(urlsplit(name).path).name)
             path = f"{base}/{relative_path(filename)}"
+            parsed = urlsplit(url if sep else name)
+            if parsed.scheme.startswith("git+"):
+                match = re.fullmatch(r"commit=([0-9a-f]{40})", parsed.fragment)
+                if not match:
+                    raise SourceError(f"Git source lacks a pinned commit: {path}")
+                git_sources[path] = match[1]
             pins = {key: values[index] for key, values in sums.items() if values[index] != "SKIP"}
-            if not pins or path in expected:
-                raise SourceError(f"duplicate or unpinned source member: {path}")
+            if path in expected:
+                raise SourceError(f"duplicate source member: {path}")
             expected[path] = pins
     if not expected:
         raise SourceError("no declared sources")
-    found, _ = members(source, set(expected), zstd, set(CHECKSUMS.values()))
+    # makepkg skips checksums for detached signatures. Require their presence
+    # in the signed MSYS2 archive and require the signed payload's own checksum.
+    sidecars = {}
+    for name, pins in expected.items():
+        if pins:
+            continue
+        payload = name.removesuffix(".asc").removesuffix(".sig")
+        if payload == name or not expected.get(payload):
+            raise SourceError(f"unpinned source member: {name}")
+        sidecars[name] = payload
+    found, _ = members(source, expected.keys() - git_sources.keys(), zstd, set(CHECKSUMS.values()))
+    for name, commit in git_sources.items():
+        found[name] = git_source_hashes(source, name, commit, expected[name], zstd)
     for name, pins in expected.items():
         if any(found[name][key] != wanted.lower() for key, wanted in pins.items()):
             raise SourceError(f"source checksum differs: {name}")
     evidence = {"binary_sha256": sha256(binary), "binary_signature_sha256": sha256(binary_sig),
-                "recipe_sha256": recipe_hash, "metadata": info, "members": sorted(expected)}
+                "recipe_sha256": recipe_hash, "metadata": info, "members": sorted(expected),
+                "signed_sidecars": sidecars, "git_sources": git_sources}
     return source, source_sig, evidence
 
 
@@ -302,9 +382,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    flags = {arg.partition("=")[0] for arg in sys.argv[1:]}
-    if "--inventory" in flags and not flags.intersection({"--inputs", "--verify"}):
-        from collect_scriba_sources import main as scriba_main
-
-        raise SystemExit(scriba_main())
     raise SystemExit(main())

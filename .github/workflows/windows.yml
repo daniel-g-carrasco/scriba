@@ -443,7 +443,7 @@ jobs:
       - name: Corresponding sources for this exact bundle
         run: |
           sources="$RUNNER_TEMP/scriba-windows-sources"
-          env -u MSYSTEM python tools/collect_sources.py \
+          env -u MSYSTEM python tools/collect_scriba_sources.py \
             --inventory "$(cygpath -w "$PWD/dist/Scriba/_internal/licenses/PACKAGES.json")" \
             --bundle "$(cygpath -w "$PWD/dist/Scriba")" \
             --output "$(cygpath -w "$sources")" \

@@ -26,9 +26,9 @@ def about_dialog(metadata, cfg, paths, toolkit, run_in_thread, *, debug_filename
     dialog = Adw.AboutDialog(**metadata)
     if add_credits is not None:
         add_credits(dialog)
-    head = diagnostics.summary(dialog.get_application_name(), dialog.get_version(), cfg, paths, toolkit)
+    head = diagnostics.shareable(dialog.get_application_name(), dialog.get_version(), cfg, toolkit)
     dialog.set_debug_info_filename(debug_filename)
     dialog.set_debug_info(head + "\n" + _("Measuring the space taken by the app's files…"))
-    run_in_thread(lambda: diagnostics.storage(paths),
-                  lambda text, error: dialog.set_debug_info(head + "\n" + (text if error is None else str(error))))
+    run_in_thread(lambda: diagnostics.storage(paths, public=True),
+                  lambda text, error: dialog.set_debug_info(head + "\n" + diagnostics.storage_report(text, error)))
     return dialog

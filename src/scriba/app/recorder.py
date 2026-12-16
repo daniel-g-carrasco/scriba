@@ -387,6 +387,7 @@ class Recorder:
         self._now: dict[str, tuple[float, float]] = {}
         self._events: list[Event] = []
         self._state = "new"
+        self._call_epoch = 0
         self._error = ""
         self._began = 0.0
         self._paused_at: float | None = None
@@ -572,8 +573,9 @@ class Recorder:
         if self._state == "recording":
             self._pipeline.set_state(Gst.State.PAUSED)
             self._paused_at = time.monotonic()
-            self._state = "paused"
             with self._lock:
+                self._state = "paused"
+                self._call_epoch += 1
                 self._named.unavailable(self.elapsed())
                 self._save_locked()
 
@@ -734,12 +736,18 @@ class Recorder:
         self.journal.audio_close_timed_out = True
         complain("closing recording audio", TimeoutError(stage))
 
-    def teams_reading(self, reading) -> None:
+    def _identity_epoch(self):
+        with self._lock:
+            return self._call_epoch if self.teams_names and self._state == "recording" else None
+
+    def teams_reading(self, reading, *, epoch=None) -> None:
         with self._lock:
             if self._state not in ("recording", "paused"):
                 return
             self._teams_state = reading.state
-            if self.teams_names:
+            collect = self.teams_names and self._state == "recording" and (
+                epoch is None or epoch == self._call_epoch)
+            if collect:
                 self._teams_people = max(self._teams_people, reading.people)
                 for name in reading.remote_names:
                     self._teams_remotes.setdefault(" ".join(name.split()).casefold(), name)
@@ -748,7 +756,7 @@ class Recorder:
                 if reading.title:
                     self._meeting_title = reading.title
             at = self.elapsed()
-            if self._state == "recording":
+            if collect:
                 state = "error" if reading.error else "no-meeting" if reading.state == "ended" else reading.state
                 tiles = reading.people if reading.tiles is None else reading.tiles
                 self._teams_summary.observe(at, state, tiles, bool(reading.active), reading.capture_source,
@@ -766,7 +774,7 @@ class Recorder:
                 # absence not confirmed), within seconds of the call left
                 seen = "no-meeting"
             self._call_end.teams(seen, at)
-            if self.teams_names and reading.state == "ready" and self._state == "recording" and "others" not in self._off:
+            if collect and reading.state == "ready" and "others" not in self._off:
                 self._named.read(at, reading.active)
             else:
                 self._named.unavailable(at)
@@ -798,7 +806,7 @@ class Recorder:
         from scriba.app import teams
         try:
             opener = self.teams_reader or (lambda: teams.Reader(names=self.teams_names))
-            teams.follow(self.teams_reading, self._quit, opener=opener)
+            teams.follow(self.teams_reading, self._quit, opener=opener, identity=self._identity_epoch)
         except Exception as error:  # worker boundary: recording continues, failure is visible
             complain("following Teams names", error)
             self.teams_reading(teams.Reading("unavailable", error=True))

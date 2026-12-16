@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from scriba import ENV_PREFIX
+from scriba.core.trim_range import valid_interval
 from scriba.app import process
 from scriba.app.task import Failure, Progress, tell
 from scriba.core import callmute, loudness, naming, spans, speech_languages
@@ -232,7 +233,7 @@ def parse_probe(text: str) -> Media:
     if trimmed:
         try:
             start, end, total = map(float, tags.get(TRIM_SELECTION_TAG, "").split(":"))
-            if 0 <= start < end <= total and total < float("inf"):
+            if valid_interval(start, end, total):
                 selection = start, end, total
         except ValueError:
             pass
@@ -247,21 +248,37 @@ def parse_probe(text: str) -> Media:
                  call_source=source if source in naming.CALL_SOURCES else "")
 
 
+PROBE_BYTES = 8 * 1024 * 1024
+
+
 def probe(source: str | os.PathLike, cancelled: threading.Event | None = None) -> Media:
     """What the file holds. Failure when ffprobe cannot read it."""
-    lines: list[str] = []
+    output = bytearray()
+    exceeded = False
+
+    def collect(line):
+        nonlocal exceeded
+        if not exceeded:
+            chunk = line.encode("utf-8")
+            exceeded = len(output) + len(chunk) + 1 > PROBE_BYTES
+            if not exceeded:
+                output.extend(chunk)
+                output.append(10)
+
     try:
         done = process.run([str(_need("ffprobe")), "-v", "error", "-show_entries",
                             "format=duration:format_tags:stream=codec_type:stream_disposition=attached_pic:stream_tags",
                             "-of", "json",
-                            os.fspath(source)], on_stdout=lines.append, cancelled=cancelled)
+                            os.fspath(source)], on_stdout=collect, cancelled=cancelled)
     except OSError as e:
         raise Failure(_("ffprobe could not be started."), str(e)) from e
     if done.returncode != 0:
         raise Failure(_("{name} cannot be read as audio or video.").format(name=Path(source).name), done.detail)
     try:
-        return parse_probe("\n".join(lines))
-    except ValueError as e:
+        if exceeded:
+            raise ValueError("metadata size limit")
+        return parse_probe(output.decode("utf-8"))
+    except (ValueError, RecursionError) as e:
         raise Failure(_("{name} cannot be read as audio or video.").format(name=Path(source).name), str(e)) from e
 
 

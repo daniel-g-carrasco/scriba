@@ -20,6 +20,8 @@ class UpdateActivityTest(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.path = Path(self.folder.name) / "setup.exe"
+        # Drain completions from a previous window before counting this dialog's work.
+        self.assertTrue(_setup.spin(lambda: not ui.activities.active_count))
         self.baseline = ui.activities.active_count
         with mock.patch.object(updates, "installed_build", return_value=False):
             self.dialog = update_dialog.UpdateDialog(updates.Release("99.0.0", "https://example.test/release", "", []))

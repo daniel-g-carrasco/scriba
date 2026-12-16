@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass
 from time import time as wall_time
 
+from scriba.core.trim_range import valid_interval
 from scriba.app import jobs
 
 RATES = {"joining": 180.0, "cleaning": 12.0, "mixing": 50.0}
@@ -34,8 +35,8 @@ class CutProposal:
         duration, deadline = float(data["duration"]), float(data["deadline"])
         call = tuple(data["call"]) if data.get("call") else None
         answer = tuple(data["answer"]) if data.get("answer") else None
-        if not math.isfinite(deadline) or not math.isfinite(duration) or any(
-                not 0 <= start < end <= duration for start, end in (interval, call or interval, answer or interval)):
+        if not math.isfinite(deadline) or any(
+                not valid_interval(start, end, duration) for start, end in (interval, call or interval, answer or interval)):
             raise ValueError("invalid recording trim proposal")
         return cls(interval, duration, call, deadline, answer)
 
@@ -47,7 +48,7 @@ class CutProposal:
 
     def accepts(self, interval):
         start, end = interval
-        return self.answer is None and self.left() > 0 and 0 <= start < end <= self.duration
+        return self.answer is None and self.left() > 0 and valid_interval(start, end, self.duration)
 
 
 @dataclass(frozen=True)

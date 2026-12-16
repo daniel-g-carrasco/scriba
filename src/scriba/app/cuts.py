@@ -9,6 +9,7 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
+from scriba.core.trim_range import valid_interval
 from scriba.app import interface_languages, jobs, process, recording
 from scriba.app.engines import ffmpeg
 from scriba.app.task import Failure, check
@@ -49,7 +50,7 @@ def _checkpoint(source: Path, duration: float) -> tuple[float, float] | None:
             data, _warning = atomic.read_json(path)
             if data["joined"][0] == source.name:
                 start, end = data["excerpt"]
-                if 0 <= start < end <= duration:
+                if valid_interval(start, end, duration):
                     return start, end
         except (KeyError, IndexError, OSError, TypeError, ValueError):
             continue
@@ -158,7 +159,7 @@ def change(source: Path, start: float, end: float, cancelled=None) -> Path:
     cut = inspect(source, media, cancelled)
     if cut.original is None:
         raise Failure(_("The complete recording is missing."), str(source))
-    if not 0 <= start < end <= cut.duration:
+    if not valid_interval(start, end, cut.duration):
         raise Failure(_("Choose an interval inside the recording."), f"{start}–{end}")
     if cut.selection == (start, end):
         return source

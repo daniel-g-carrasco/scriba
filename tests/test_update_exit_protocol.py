@@ -100,7 +100,8 @@ class PrepareUpdateMessageTest(unittest.TestCase):
         callback.side_effect = RuntimeError("controlled failure")
         with contextlib.redirect_stderr(io.StringIO()) as errors:
             self.assertEqual(tray._wndproc(None, 0xC011, 0, 0), 0)
-        self.assertIn("controlled failure", errors.getvalue())
+        self.assertIn("preparing the application update: RuntimeError", errors.getvalue())
+        self.assertNotIn("controlled failure", errors.getvalue())
         callback.side_effect = KeyboardInterrupt("controlled interruption")
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(tray._wndproc(None, 0xC011, 0, 0), 0)

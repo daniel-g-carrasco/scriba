@@ -22,6 +22,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+def normalized_path(path: str | os.PathLike) -> Path:
+    """Reparse the spelling, including mixed separators from MSYS2 iterdir().
+
+    Keep '..' and links visible to callers checking for redirection. Resolving
+    or collapsing them before lstat() could authorize a different directory.
+    """
+    return Path(os.fspath(path))
+
+
 def _xdg(var: str, fallback: str, environ) -> Path:
     value = environ.get(var)
     if value and os.path.isabs(value):

@@ -11,6 +11,7 @@ mocks."""
 import base64
 import dataclasses
 import datetime
+import gc
 import hashlib
 import json
 import os
@@ -19,6 +20,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -139,6 +141,69 @@ class DownloadTest(unittest.TestCase):
         self.signature = self.tmp / "setup.exe.minisig"
         self.signature.write_text(SIGNED_V9)
 
+    def test_only_the_idle_verified_installer_is_removed(self):
+        cache = self.tmp / "private"
+        self.enterContext(mock.patch.object(updates, "_root", return_value=cache))
+        folder = updates.download_folder(SIGNED)
+        path = folder / SIGNED.installer_name("9.0")
+        foreign = cache / (SLUG + "-update-foreign")
+        foreign.mkdir()
+        (foreign / SIGNED.installer_name("9.0")).write_bytes(PAYLOAD)
+        extra = folder / "keep"
+        extra.write_bytes(b"untouched")
+        updates.download(SIGNED, self.asset(), path)
+        updates.clean_downloads(SIGNED)
+        self.assertTrue(path.exists())
+        updates.release_held()
+        updates.clean_downloads(SIGNED)
+        self.assertFalse(path.exists())
+        self.assertEqual(extra.read_bytes(), b"untouched")
+        self.assertTrue((foreign / SIGNED.installer_name("9.0")).exists())
+
+    def test_a_receipt_cannot_reach_the_installer_through_another_folder(self):
+        self.enterContext(mock.patch.object(updates, "_root", return_value=self.tmp / "private"))
+        path = updates.download_folder(SIGNED) / SIGNED.installer_name("9.0")
+        updates.download(SIGNED, self.asset(), path)
+        updates.release_held()
+        other = path.parent / "other"
+        other.mkdir()
+        receipt = path.parent / "installer.json"
+        record = json.loads(receipt.read_bytes())
+        record["path"] = str(other / ".." / path.name)
+        receipt.write_text(json.dumps(record), encoding="utf-8")
+        updates.clean_downloads(SIGNED)
+        self.assertTrue(path.exists())
+
+    def test_a_redirected_folder_cannot_authorize_removal(self):
+        self.enterContext(mock.patch.object(updates, "_root", return_value=self.tmp / "private"))
+        path = updates.download_folder(SIGNED) / SIGNED.installer_name("9.0")
+        updates.download(SIGNED, self.asset(), path)
+        updates.release_held()
+        original = Path.lstat
+        def redirected(folder):
+            if folder == path.parent:
+                return mock.Mock(st_mode=folder.stat().st_mode, st_file_attributes=0x400)
+            return original(folder)
+        with mock.patch.object(Path, "lstat", redirected), mock.patch.object(updates, "complain") as warning:
+            updates.clean_downloads(SIGNED)
+            warning.assert_called_once()
+        self.assertTrue(path.exists())
+
+    def test_replaced_files_and_receipts_redirected_outside_are_left_alone(self):
+        self.enterContext(mock.patch.object(updates, "_root", return_value=self.tmp / "private"))
+        path = updates.download_folder(SIGNED) / SIGNED.installer_name("9.0")
+        updates.download(SIGNED, self.asset(), path)
+        updates.release_held()
+        path.write_bytes(b"replaced")
+        updates.clean_downloads(SIGNED)
+        self.assertTrue(path.exists())
+        outside = self.tmp / SIGNED.installer_name("9.0")
+        path.rename(outside)
+        (path.parent / "installer.json").write_text(json.dumps({
+            "project": SIGNED.repo, "path": str(outside), "identity": updates._plain(outside)}))
+        updates.clean_downloads(SIGNED)
+        self.assertTrue(outside.exists())
+
     def asset(self, **changes) -> updates.Asset:
         fields = {"name": NAME, "url": self.source.as_uri(), "size": len(PAYLOAD),
                   "sha256": hashlib.sha256(PAYLOAD).hexdigest(), "signature_url": self.signature.as_uri()}
@@ -151,6 +216,16 @@ class DownloadTest(unittest.TestCase):
         self.assertFalse(dest.exists())
         self.assertFalse(dest.with_name("got.exe.part").exists())
 
+    def test_local_ceiling_precedes_network_and_disk_writes(self):
+        with mock.patch.object(updates, "INSTALLER_MAX_BYTES", len(PAYLOAD) - 1):
+            with mock.patch.object(updates, "_get") as request:
+                self.refused(self.asset())
+                self.refused(self.asset(size=-1))
+                request.assert_not_called()
+            self.refused(self.asset(size=0))
+        with mock.patch.object(updates.shutil, "disk_usage", return_value=mock.Mock(free=0)):
+            self.refused(self.asset())
+
     def test_download_checked_against_its_sha256_and_signature(self):
         seen = []
         dest = updates.download(SIGNED, self.asset(), self.tmp / "got.exe", lambda done, total: seen.append((done, total)))
@@ -161,6 +236,20 @@ class DownloadTest(unittest.TestCase):
         self.refused(self.asset(size=len(PAYLOAD) + 10))
         self.refused(self.asset(sha256=""))
         self.refused(self.asset(sha256="0" * 64))
+
+    def test_an_installer_swapped_before_it_is_held_is_refused(self):
+        """The check is made on the file already held: another process of
+        the user that swaps the installer between the writing and hold()
+        gets it refused, removed, and nothing left held (S-05)."""
+        real_hold = updates.hold
+
+        def swap_then_hold(path):
+            path.write_bytes(bytes(len(PAYLOAD)))       # same size, not the signed bytes
+            real_hold(path)
+
+        with mock.patch.object(updates, "hold", swap_then_hold):
+            self.refused(self.asset())
+        self.assertEqual(updates._held, {})
 
     def test_no_more_is_read_than_the_release_says(self):
         seen = []
@@ -198,14 +287,12 @@ class NoReleaseTest(unittest.TestCase):
         that takes every UpdateError as a failure still does, and says
         GitHub's answer as before."""
         missing = urllib.error.HTTPError(PROJECT.latest_release_api, 404, "Not Found", {}, None)
-        self.addCleanup(missing.close)
         with mock.patch.object(updates, "_get", side_effect=missing):
             with self.assertRaises(updates.NoRelease) as caught:
                 updates.latest_release(PROJECT)
         self.assertIsInstance(caught.exception, updates.UpdateError)
         self.assertEqual(str(caught.exception), "GitHub answered 404")
         failing = urllib.error.HTTPError(PROJECT.latest_release_api, 500, "Server Error", {}, None)
-        self.addCleanup(failing.close)
         with mock.patch.object(updates, "_get", side_effect=failing):
             with self.assertRaises(updates.UpdateError) as caught:
                 updates.latest_release(PROJECT)
@@ -220,6 +307,30 @@ class ReleaseContactTest(unittest.TestCase):
                 with self.assertRaises(updates.NoRelease if status == 404 else updates.UpdateError) as caught:
                     updates.latest_release(PROJECT)
                 self.assertTrue(caught.exception.http_response)
+
+    def test_an_error_answer_is_closed_and_leaves_no_warning(self):
+        """GitHub's error answer holds its body: closed by the check and the
+        download, not left to the collector (ResourceWarning)."""
+        asset = updates.Asset(name=NAME, url="https://example/setup.exe", size=1, sha256="0" * 64,
+                              signature_url="https://example/setup.exe.minisig")
+        calls = (lambda: updates.latest_release(PROJECT),
+                 lambda: updates.download(SIGNED, asset, Path(tempfile.gettempdir()) / "never-written.exe"))
+        for status in (403, 404, 500):
+            for call in calls:
+                error = urllib.error.HTTPError(PROJECT.latest_release_api, status, "", {}, None)
+                gc.collect()        # what other tests left to the collector is not counted here
+                with self.subTest(status=status), warnings.catch_warnings(record=True) as seen:
+                    warnings.simplefilter("always")
+                    with mock.patch.object(updates, "_get", side_effect=error), \
+                            self.assertRaises(updates.UpdateError):
+                        call()
+                    self.assertTrue(error.fp.closed)
+                    del error
+                    gc.collect()
+                # only this answer's: in a whole suite the collector may still find
+                # another test's socket in between
+                self.assertEqual([str(w.message) for w in seen if issubclass(w.category, ResourceWarning)
+                                  and "HTTPError" in str(w.message)], [])
 
     def test_transport_failures_have_no_response(self):
         for error in (urllib.error.URLError("DNS"), urllib.error.URLError("TLS"), TimeoutError()):

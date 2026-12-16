@@ -1,7 +1,8 @@
 """Scriba's settings and migrations for the historical JSON at the root."""
 
+import copy
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 from scriba.core import speech_languages
@@ -95,3 +96,39 @@ def migrate(data: dict) -> dict:
     if type(version) is not int:
         raise ValueError(f"format version {version!r}")
     return STORE.migrate(dict(data), version)
+
+
+class Saves:
+    """Serialize immutable snapshots and merge untouched settings back on the owner thread."""
+
+    def __init__(self, dispatch, report):
+        self.dispatch = dispatch
+        self.report = report
+        self.pending = []
+
+    def submit(self, cfg, path, done=None):
+        self.pending.append((cfg, path, copy.deepcopy(cfg), done))
+        if len(self.pending) == 1:
+            self._start()
+
+    def _start(self):
+        cfg, path, before, done = self.pending[0]
+        saved = copy.deepcopy(before)
+
+        def finished(_result, error):
+            self.pending.pop(0)
+            if error is None:
+                for target in [cfg, *(entry[2] for entry in self.pending)]:
+                    changed = {f.name: getattr(target, f.name) for f in fields(cfg)
+                               if getattr(target, f.name) != getattr(before, f.name)}
+                    STORE.adopt(target, saved)
+                    for name, value in changed.items():
+                        setattr(target, name, value)
+            else:
+                self.report(error)
+            if self.pending:
+                self._start()
+            if done:
+                done(error is None)
+
+        self.dispatch(lambda: save(saved, path), finished)

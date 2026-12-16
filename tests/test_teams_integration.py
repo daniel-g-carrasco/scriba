@@ -54,8 +54,50 @@ class PersistenceTest(unittest.TestCase):
             self.assertEqual(recorder._teams_metadata(), ("Call with Vela Example", name))
             recorder.teams_reading(Reading("ready", people=2, title="Planning", remote_names=(name,)))
             self.assertEqual(recorder._teams_metadata(), ("Planning", name))
+            marker = Reading("ready", people=99, title="Private", remote_names=("Private",), names=("Private",))
+            recorder._state = "paused"
+            recorder.teams_reading(marker)
+            self.assertIsNone(recorder._identity_epoch())
+            recorder._state = "recording"
+            recorder.teams_reading(marker, epoch=-1)
+            self.assertEqual(recorder._teams_metadata(), ("Planning", name))
+            self.assertEqual(recorder._teams_people, 2)
+            self.assertNotIn("private", recorder._teams_names)
             recorder.teams_reading(Reading("ready", people=2, title=name, remote_names=("Timo Example",)))
             self.assertEqual(recorder._teams_metadata(), (name, ""))
+
+    def test_paused_reader_discards_late_identity_before_saving_tracks_and_journal(self):
+        from test_recorder import gstreamer
+        from scriba.app.teams import Reading
+
+        with tempfile.TemporaryDirectory() as folder:
+            plan = devices.Plan(None, (devices.Device("out", "Headset", devices.OUTPUT),))
+            recorder = gstreamer().Recorder(plan, Path(folder), "invented")
+            recorder._state = "paused"
+            recorder.elapsed = lambda: 10
+            recorder.teams_names = True
+            recorder._takes["out"] = recording.Take("out", "others", "Headset", Path(folder) / "invented.flac")
+            observed = []
+
+            class Reader:
+                def read(self):
+                    observed.append(self.names)
+                    recorder._state = "recording"
+                    recorder._quit.set()
+                    return Reading("ready", ("Private",), 99, title="Private", remote_names=("Private",))
+
+                def close(self):
+                    observed.append("closed")
+
+            recorder.teams_reader = Reader
+            recorder._watch_teams()
+            self.assertEqual(observed, [False, "closed"])
+            with recorder.journal.lock():
+                recorder._journal_lock = True
+                recorder._finish()
+            self.assertNotIn("Private", recorder.journal.path.read_text(encoding="utf-8"))
+            self.assertEqual(recorder._takes["out"].teams_people, 0)
+            self.assertNotIn("Private", repr(recorder._takes))
 
     def test_a_third_seen_person_rules_out_the_two_person_peer_even_after_leaving(self):
         from test_recorder import gstreamer

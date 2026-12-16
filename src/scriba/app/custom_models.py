@@ -163,18 +163,21 @@ def inspect(path: str | os.PathLike, name: str = "") -> ggml.Header:
                        str(e)) from None
 
 
-def usable(custom: Custom, language: str) -> ggml.Header:
+def usable(custom: Custom, language: str, cancelled=None) -> ggml.Header:
     """The header of a model about to be used for `language`; Unusable,
     with the sentence to show, when it cannot be."""
     path = Path(custom.path)
     try:
-        size = path.stat().st_size
+        valid = models.verify(custom.as_model(), path.parent, cancelled=cancelled)
     except OSError as e:
         raise Unusable(_("“{name}” is not there any more ({path}).").format(name=custom.name, path=path),
                        str(e)) from None
-    if size != custom.size:
+    if not valid:
+        if not path.is_file():
+            raise Unusable(_("“{name}” is not there any more ({path}).").format(name=custom.name, path=path),
+                           str(path))
         raise Unusable(_("“{name}” has changed since it was added: add it again.").format(name=custom.name),
-                       f"{size} bytes, {custom.size} when added")
+                       "model checksum mismatch")
     header = inspect(path, custom.name)
     if not header.multilingual and language != "en":
         raise Unusable(_("“{name}” knows English only: choose English as the language, or another model.").format(

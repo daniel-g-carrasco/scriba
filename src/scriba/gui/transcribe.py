@@ -64,6 +64,7 @@ class TranscribePage(Adw.Bin):
         self._speaker_count_override: int | None = None
         self.out_override: Path | None = None
         self._reading = 0                   # which reading of a file is the current one
+        self._opening: object | None = None  # pending choice, before it replaces the current file
         self._inspect_cancel: threading.Event | None = None
         self._submitting = False
         self._discarding = set()
@@ -122,7 +123,7 @@ class TranscribePage(Adw.Bin):
         self.models_needed.set_subtitle(_(
             "Download the missing models, or choose Fast if only the Precise model is missing."))
         self.start_button.set_sensitive(self.media is not None and not missing and not self.busy
-                                        and self._trim_cancel is None)
+                                        and self._trim_cancel is None and self._opening is None)
 
     def _models_changed(self, _state):
         missing = bool(self.backend.missing())
@@ -170,6 +171,7 @@ class TranscribePage(Adw.Bin):
 
     def cancel_inspection(self) -> None:
         """Invalidate the reader before requesting termination of its subprocess."""
+        self._opening = None
         self._reading += 1
         if self._inspect_cancel is not None:
             self._inspect_cancel.set()
@@ -352,7 +354,6 @@ class TranscribePage(Adw.Bin):
             self.automatic_row.set_active(count < 1)
             self.count_row.set_value(count or 2)
             self._show_count()
-            self._show_call()
         finally:
             self._loading = loading
 
@@ -361,7 +362,7 @@ class TranscribePage(Adw.Bin):
         found = self._call()
         self.call_row.set_visible(found is not None)
         if found is not None:
-            title, subtitle = call_people.said(found)
+            title, subtitle = call_people.said(found, self._speaker_count(), voices=self.voices_row.get_active())
             self.call_row.set_title(title)
             self.call_row.set_subtitle(subtitle)
 
@@ -369,6 +370,7 @@ class TranscribePage(Adw.Bin):
         """The number counts only when the voices are told apart, and is
         typed only when it is not automatic."""
         voices = self.voices_row.get_active()
+        self._show_call()
         self.automatic_row.set_sensitive(voices)
         self.count_row.set_sensitive(voices and not self.automatic_row.get_active())
 
@@ -424,17 +426,40 @@ class TranscribePage(Adw.Bin):
         self.file_row.set_subtitle(facts + separator + jobs.full_path(new.parent))
         self._show_out()
 
-    def open(self, path: str, *, edit_trim=False) -> None:
-        """A recording chosen, dropped or given on the command line."""
-        if getattr(self.app, "closing", False):
-            return
+    def _can_open(self) -> bool:
         if self._trim_cancel is not None:
             self.window.toast(_("Trimming the recording…"))
+            return False
+        return True
+
+    def open(self, path: str, *, edit_trim=False) -> None:
+        """A recording chosen, dropped or given on the command line."""
+        if getattr(self.app, "closing", False) or not self._can_open():
             return
         source = Path(path)
-        if not source.is_file():
-            self.window.toast(_("“{name}” is not a file that can be transcribed.").format(name=source.name or path))
-            return
+        choice = self._opening = object()
+        self.start_button.set_sensitive(False)
+
+        def checked(exists, error):
+            if self._opening is not choice or self.app.closing:
+                return
+            self._opening = None
+            if error is not None:
+                report("checking the recording", error)
+                self.window.toast(_("The recording cannot be read: {error}").format(error=error))
+            elif not exists:
+                self.window.toast(_("“{name}” is not a file that can be transcribed.").format(name=source.name or path))
+            elif self._can_open():
+                self._open_file(source, edit_trim=edit_trim)
+                return
+            self._update_model_gate()
+
+        try:
+            run_in_thread(source.is_file, checked)
+        except Exception as error:
+            checked(None, error)
+
+    def _open_file(self, source: Path, *, edit_trim: bool) -> None:
         self._detach_job()
         self.cancel_inspection()
         if self._listening_cancel is not None:
@@ -679,7 +704,7 @@ class TranscribePage(Adw.Bin):
         return self.work_page
 
     def start(self) -> None:
-        if getattr(self.app, "closing", False):
+        if getattr(self.app, "closing", False) or self._opening is not None:
             return
         if self.app.installing:
             self.window.toast(_("An update is starting: wait for {app} to open again.").format(app=APP_NAME))
@@ -846,16 +871,28 @@ class TranscribePage(Adw.Bin):
 
         run_in_thread(lambda: transcript_queue.discard(item), discarded)
 
-    def retry_request(self, item):
+    def retry_request(self, item, *, confirmed=False):
+        if item.confirmation and not confirmed:
+            dialog = Adw.AlertDialog(heading=_("Resume Transcription?"), body=item.review(),
+                                     body_use_markup=False)
+            dialog.add_response("cancel", _("Cancel"))
+            dialog.add_response("resume", _("Transcribe"))
+            dialog.set_close_response("cancel")
+            dialog.set_default_response("cancel")
+            dialog.connect("response", lambda _d, answer: answer == "resume" and self.retry_request(
+                item, confirmed=True))
+            dialog.present(self.window)
+            return
+
         def retried(ready, error):
             if error is not None:
                 self.window.toast(str(error))
             elif ready:
-                self.resume_request(replace(item, problem=""))
+                self.resume_request(replace(item, problem="", confirmation=False))
                 self.window.page_changed()
             self._refresh_library()
 
-        run_in_thread(lambda: transcript_queue.retry(item), retried)
+        run_in_thread(lambda: transcript_queue.retry(item, confirmed=confirmed), retried)
 
     def _detach_job(self):
         self.job = self._work = None

@@ -47,6 +47,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from scriba.core.trim_range import valid_interval
 from scriba.app.log import complain
 from scriba.app.engines import ffmpeg
 from scriba.app.task import Cancelled, Failure, check
@@ -356,7 +357,7 @@ def copy_excerpt(source: Path, start: float, end: float, cancelled=None, *, join
         raise Failure(_("The recording could not be trimmed."), "symbolic link")
     source = source.resolve()
     media = ffmpeg.probe(source, cancelled)
-    if (source.suffix.lower() != ".mka" or not media.roles or not 0 <= start < end <= media.duration
+    if (source.suffix.lower() != ".mka" or not media.roles or not valid_interval(start, end, media.duration)
             or (start == 0 and end == media.duration)):
         raise Failure(_("Choose an interval inside the recording."), f"{start}–{end}")
     folder = destination.parent if destination is not None else source.parent

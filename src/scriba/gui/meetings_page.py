@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from gi.repository import Adw, GLib, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
 
 from scriba.app import jobs, meetings, recovery
 from scriba.core.meeting_state import State
 from scriba.data.timing import clock
 from scriba.i18n import _
 
-from .style_values import SPACE_XS
+from .style_values import SPACE_L, SPACE_XS
 from .record import finishing_words
 from .trim_range import choose_trim
-from .ui import escape, header_bar, open_path, recordings_folder, report, run_in_thread
+from .ui import open_path, recordings_folder, report, run_in_thread
 
 
 def _status(state):
@@ -32,38 +32,52 @@ def _status(state):
     }[state]
 
 
-class MeetingsPage(Adw.NavigationPage):
+class _Entry(GObject.Object):
+    def __init__(self, meeting):
+        super().__init__()
+        self.meeting = meeting
+
+
+class MeetingsPage(Adw.Bin):
     def __init__(self, window):
-        body = Adw.PreferencesPage()
-        active = Adw.PreferencesGroup(title=escape(_("In Progress")), visible=False)
-        archive = Adw.PreferencesGroup(title=escape(_("Archive")), visible=False)
-        body.add(active)
-        body.add(archive)
+        self._sections = [Gio.ListStore.new(_Entry), Gio.ListStore.new(_Entry)]
+        groups = Gio.ListStore.new(Gio.ListStore)
+        groups.splice(0, 0, self._sections)
+        self.model = Gtk.FlattenListModel(model=groups)
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("bind", self._bind)
+        factory.connect("unbind", self._unbind)
+        headers = Gtk.SignalListItemFactory()
+        headers.connect("bind", self._header)
+        self.listing = Gtk.ListView(model=Gtk.NoSelection(model=self.model), factory=factory,
+                                    header_factory=headers, css_classes=["boxed-list"])
+        self.listing.set_show_separators(True)
+        self.listing.connect("activate", self._activated)
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self._arrow)
+        self.listing.add_controller(keys)
+        clamp = Adw.ClampScrollable(child=self.listing, margin_start=SPACE_L, margin_end=SPACE_L)
+        body = Gtk.ScrolledWindow(child=clamp, hscrollbar_policy=Gtk.PolicyType.NEVER)
         empty = Adw.StatusPage(title=_("No Meetings"), icon_name="folder-documents-symbolic")
         stack = Gtk.Stack()
         stack.add_named(empty, "empty")
         stack.add_named(body, "items")
-        frame = Adw.ToolbarView(content=stack)
-        frame.add_top_bar(header_bar())
-        super().__init__(child=frame, title=_("Meetings"), tag="meetings")
+        super().__init__(child=stack)
         self.window = window
-        self.active = active
-        self.archive = archive
         self.stack = stack
         self.items = []
-        self.rows = []
+        self._bound = {}
         self._scan = 0
         self.scanning = False
         self._observed = None
         self._errors = {}
-        self._choice_rows = []
-        self._progress_rows = []
+        self._choices = []
         self._choice_source = 0
         self._postponing = set()
         self._latest_choice = None
         self._withdraw_choice = None
-        self.button = Gtk.Button(label=_("Meetings"))
-        self.button.connect("clicked", lambda *_: window.show_meetings())
+        self.view = None
 
     def refresh(self, *, force=False):
         root = recordings_folder(self.window.app.cfg)
@@ -96,14 +110,14 @@ class MeetingsPage(Adw.NavigationPage):
                 self.window.toast(_("The meetings could not be read."))
                 return
             self.show_items(items)
-            waiting = sorted((item.transcription for item in items if item.state is State.TRANSCRIPTION_QUEUED),
-                             key=lambda task: (task.order, task.id))
+            waiting = [item.transcription for item in items if item.state is State.TRANSCRIPTION_QUEUED]
             for entry in waiting:
                 self.window.transcribe.resume_request(entry)
             if waiting:
                 self.window.page_changed()
 
-        run_in_thread(lambda: meetings.catalogue(root, capture=capture, running=running,
+        run_in_thread(lambda: meetings.catalogue(root, state=self.window.work.lock_path.parent,
+                                                 capture=capture, running=running,
                                                  waiting=waiting, previous_roots=roots), loaded)
 
     def _update_count(self, capture=None):
@@ -111,30 +125,98 @@ class MeetingsPage(Adw.NavigationPage):
         if capture is not None and not any(item.folder == capture.journal.folder and item.state.counts
                                            for item in self.items):
             count += 1
-        self.button.set_label(_("Meetings ({count})").format(count=count) if count else _("Meetings"))
+        self.view.set_badge_number(count)
+        self.listing.update_property([Gtk.AccessibleProperty.LABEL], [f"{_('Meetings')} · {_('In Progress')} {count}"])
+
+    def _header(self, _factory, header):
+        title = _("In Progress") if header.get_item().meeting.state.counts else _("Archive")
+        header.set_child(Gtk.Label(label=title, xalign=0, margin_start=SPACE_L, css_classes=["heading"],
+                                   accessible_role=Gtk.AccessibleRole.HEADING))
+
+    def _activated(self, _listing, position):
+        item = self.model.get_item(position).meeting
+        if item.state.action is not None:
+            self._activate(item)
+
+    def _bind(self, _factory, cell):
+        item = cell.get_item().meeting
+        row, line, menu = self._row(item)
+        self._bound[row] = (item, line, menu, cell)
+        cell.set_activatable(item.state.action is not None)
+        box = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, accessible_role=Gtk.AccessibleRole.PRESENTATION)
+        box.append(row)
+        cell.set_child(box)
+
+    def _unbind(self, _factory, cell):
+        self._bound.pop(cell.get_child().get_row_at_index(0), None)
+        cell.set_child(None)
+
+    def _focus_position(self):
+        focused = self.window.get_focus()
+        if focused is not None and not focused.get_ancestor(Gtk.Popover):
+            for row, (_, _, menu, cell) in self._bound.items():
+                if focused is row or focused.is_ancestor(row):
+                    return cell.get_position(), focused is menu or focused.is_ancestor(menu)
+        return None, False
+
+    @staticmethod
+    def _focus_action(row, menu, on_menu):
+        button = row.get_activatable_widget()
+        (menu if on_menu or not button or not button.get_sensitive() else button).grab_focus()
+
+    def _arrow(self, _controller, key, _code, state):
+        if key not in (Gdk.KEY_Up, Gdk.KEY_Down) or state & Gtk.accelerator_get_default_mod_mask():
+            return False
+        current, on_menu = self._focus_position()
+        if current is None:
+            return False
+        target = current + (1 if key == Gdk.KEY_Down else -1)
+        if 0 <= target < self.model.get_n_items():
+            self.listing.scroll_to(target, Gtk.ListScrollFlags.FOCUS, None)
+            for row, (_, _, menu, cell) in self._bound.items():
+                if cell.get_position() == target:
+                    self._focus_action(row, menu, on_menu)
+                    break
+        return True
+
+    def _replace(self, store, items):
+        # Keep the unchanged ends in place, including the scroll anchor.
+        first, old, new = 0, store.get_n_items(), len(items)
+        if not self._errors:
+            while first < min(old, new) and store.get_item(first).meeting == items[first]:
+                first += 1
+            while min(old, new) > first and store.get_item(old - 1).meeting == items[new - 1]:
+                old -= 1
+                new -= 1
+        if first != old or first != new:
+            store.splice(first, old - first, [_Entry(item) for item in items[first:new]])
 
     def show_items(self, items):
+        if self.items and self.items == items and not self._errors:
+            self._update_count()
+            return
+        current, on_menu = self._focus_position()
+        restore = self.model.get_item(current).meeting.identity if current is not None else None
         self.items = items
-        for group, row in self.rows:
-            group.remove(row)
-        self.rows.clear()
-        self._choice_rows.clear()
-        self._progress_rows.clear()
-        for item in items:
-            group = self.active if item.state.counts else self.archive
-            row = self._row(item)
-            group.add(row)
-            self.rows.append((group, row))
-        for group in (self.active, self.archive):
-            group.set_visible(any(parent is group for parent, _row in self.rows))
+        self._choices = [item for item in items if item.state is State.CHOICE]
+        for store, active in zip(self._sections, (True, False), strict=True):
+            self._replace(store, [item for item in items if item.state.counts == active])
         self.stack.set_visible_child_name("items" if items else "empty")
+        if restore is not None:
+            for row, (item, _line, menu, _cell) in self._bound.items():
+                if item.identity == restore:
+                    self._focus_action(row, menu, on_menu)
+                    break
         self._update_count()
-        if self._choice_rows or self._progress_rows or any(item.journal and (
+        if self._needs_tick() or any(item.journal and (
                 item.journal.legacy_choice or item.journal.auto_finish) for item in items):
             if not self._choice_source:
                 self._choice_source = GLib.timeout_add_seconds(1, self._tick_choices)
         else:
             self._show_latest(None)
+
+    def _needs_tick(self):
+        return self._choices or any(item.state in (State.REFINING, State.TRANSCRIBING) for item in self.items)
 
     def _row(self, item):
         label, icon, css = _status(item.state)
@@ -153,7 +235,11 @@ class MeetingsPage(Adw.NavigationPage):
         date = f"{item.date:%d/%m/%Y %H:%M}"
         line = f"{date} · {label}" if item.title else label
         row = Adw.ActionRow(use_markup=False, title=item.title or date, subtitle=f"{line}\n{detail}" if detail else line)
-        row.add_prefix(Gtk.Image(icon_name=icon, css_classes=[css]))
+        row.update_property([Gtk.AccessibleProperty.LABEL], [row.get_title()])
+        row.connect("notify::subtitle", lambda widget, _prop: widget.update_property(
+            [Gtk.AccessibleProperty.DESCRIPTION], [widget.get_subtitle()]))
+        row.update_property([Gtk.AccessibleProperty.DESCRIPTION], [row.get_subtitle()])
+        row.add_prefix(Gtk.Image(icon_name=icon, css_classes=[css], accessible_role=Gtk.AccessibleRole.PRESENTATION))
         action = item.state.action
         if action is not None:
             text = {
@@ -166,20 +252,23 @@ class MeetingsPage(Adw.NavigationPage):
                 "transcribe": _("Transcribe"),
                 "transcript": _("Open Transcript"),
             }[action]
+            if action == "retry_transcription" and item.transcription.confirmation:
+                text = _("Resume Transcription?")
             if action in ("recover", "choose") and journal.path in self._errors:
                 text = _("Retry")
             button = Gtk.Button(label=text, valign=Gtk.Align.CENTER)
             button.connect("clicked", lambda *_: self._activate(item))
+            button.update_property([Gtk.AccessibleProperty.LABEL], [f"{text} · {row.get_title()}"])
             row.add_suffix(button)
+            row.set_activatable_widget(button)
             if action == "choose":
                 proposal = item.journal.proposal
-                self._choice_rows.append((item, proposal, row, line, button))
                 self._choice_label(proposal, row, line, button)
             if item.state in (State.REFINING, State.TRANSCRIBING):
-                self._progress_rows.append((item, row, line))
                 self._progress_label(item, row, line)
         menu = Gtk.MenuButton(icon_name="view-more-symbolic", valign=Gtk.Align.CENTER,
                               css_classes=["flat"], tooltip_text=_("More Actions"))
+        menu.update_property([Gtk.AccessibleProperty.LABEL], [_("More Actions") + " · " + row.get_title()])
         popover = Gtk.Popover()
         options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SPACE_XS)
         actions = [(_("Open Folder"), lambda: open_path(self.window, str(item.folder)))]
@@ -194,7 +283,7 @@ class MeetingsPage(Adw.NavigationPage):
         popover.set_child(options)
         menu.set_popover(popover)
         row.add_suffix(menu)
-        return row
+        return row, line, menu
 
     def failed(self, journal, message):
         self._errors[journal.path] = message
@@ -256,9 +345,9 @@ class MeetingsPage(Adw.NavigationPage):
             self._withdraw_choice = None
 
     def choose_latest(self):
-        for item, proposal, _row, _line, _button in self._choice_rows:
+        for item in self._choices:
             if item.journal.path == self._latest_choice:
-                self._choose(item.journal, proposal)
+                self._choose(item.journal, item.journal.proposal)
                 return
 
     def _choose(self, journal, proposal):
@@ -310,11 +399,16 @@ class MeetingsPage(Adw.NavigationPage):
     def _tick_choices(self):
         latest = None
         ready = []
-        for item, row, line in self._progress_rows:
-            self._progress_label(item, row, line)
-        for item, proposal, row, line, button in self._choice_rows:
+        for row, (item, line, _menu, _cell) in self._bound.items():
+            if item.state in (State.REFINING, State.TRANSCRIBING):
+                self._progress_label(item, row, line)
+            if item.state is State.CHOICE:
+                journal = item.journal
+                self._choice_label(journal.proposal, row, line, row.get_activatable_widget(),
+                                   self._errors.get(journal.path, ""))
+        for item in self._choices:
             journal = item.journal
-            self._choice_label(proposal, row, line, button, self._errors.get(journal.path, ""))
+            proposal = journal.proposal
             if journal.path == self._latest_choice:
                 latest = proposal
             if proposal.selection() is not None:
@@ -327,7 +421,7 @@ class MeetingsPage(Adw.NavigationPage):
             for journal in ready:
                 if journal.path not in self._errors and journal.meeting_id not in self._postponing:
                     self.window.record.resume_saving(journal, open_result=False)
-            if self._choice_rows or self._progress_rows or ready:
+            if self._needs_tick() or ready:
                 return True
         self._choice_source = 0
         return False

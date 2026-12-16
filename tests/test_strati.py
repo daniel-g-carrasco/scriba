@@ -96,7 +96,8 @@ def shared_modules(root: Path = ROOT) -> set[str]:
         path = src / folder
         if not path.is_relative_to(src / 'gui'):
             raise ValueError('GUI_KITS must be below gui/')
-        out.update(p.relative_to(src).as_posix() for p in path.rglob('*.py'))
+        # a folder, or one file (the Qt sample's gui/report_table.py, the source of the apps' report group)
+        out.update(p.relative_to(src).as_posix() for p in ([path] if path.is_file() else path.rglob('*.py')))
     folder = root / "impronte"
     for path in sorted(folder.glob("*.json")) if folder.is_dir() else ():
         if path.name == "locali.json":

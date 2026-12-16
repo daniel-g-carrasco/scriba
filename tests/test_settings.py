@@ -89,6 +89,20 @@ class InAFolder(unittest.TestCase):
         return sorted(os.listdir(self.path.parent))
 
 
+class GeometryTest(InAFolder):
+    def test_round_trip_and_invalid_old_or_partial_layouts(self):
+        self.assertIsNone(settings.WindowState.load(self.path))
+        layout = settings.WindowState(840, 620, True)
+        layout.save(self.path)
+        self.assertEqual(settings.WindowState.load(self.path), layout)
+        data = self.on_disk()
+        for bad in ({"version": 2}, {"width": 0}, {"height": True}, {"maximized": "yes"}):
+            self.write({**data, **bad})
+            self.assertIsNone(settings.WindowState.load(self.path))
+        self.write("{")
+        self.assertIsNone(settings.WindowState.load(self.path))
+
+
 class TheFileOfAlways(InAFolder):
     def test_a_round_trip_keeps_the_unknown_keys_and_leaves_no_temporary_file(self):
         self.assertEqual(PLAIN.load(self.path).theme, "system")            # no file: the defaults, written at once

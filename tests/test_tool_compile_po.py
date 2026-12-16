@@ -38,7 +38,8 @@ class App(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        # The tool resolves its path, so use the long name even if Windows gave us an 8.3 alias.
+        self.root = Path(folder.name).resolve()
         (self.root / "src" / "my_app").mkdir(parents=True)
         (self.root / "src" / "my_app" / "__init__.py").write_text(INIT, encoding="utf-8")
         (self.root / "po").mkdir()
@@ -251,9 +252,24 @@ TABLE = {'Local fallback': 'Traduzione'}
         found = load().required_messages(self.root, literal)
         self.assertEqual(found, {(None, text) for text in (
             "Rename object", "It's ready", "Long message", "Chart title", "Open project", "Variable message",
-            "Direct message", "One file")} | {("menu", "Roof")})
+            "Direct message", "One file")} | {("menu", "Roof"), ("disambiguation", "Rename object")})
         self.assertEqual(literal, {(None, "Direct message"), (None, "One file"), ("menu", "Roof")},
                          "what xgettext finds on its own")
+
+    def test_the_three_forms_of_qml_and_the_marks_for_later(self):
+        """qsTr(text), qsTr(text, context), qsTr(one, many, n) as gui/casa/translator.py reads them; QT_TR_NOOP and
+        QT_TRANSLATE_NOOP mark a text translated later; npgettext in Python. The plural goes to --update."""
+        (self.root / "src" / "page.qml").write_text('''
+Text { text: qsTr("Open") + qsTr("Open", "state") + qsTr("%n folder", "%n folders", count) }
+property var later: [QT_TR_NOOP("Closed"), QT_TRANSLATE_NOOP("state", "Closed")]
+''', encoding="utf-8")
+        self.source("page.py", "npgettext('state', 'One roof', 'Many roofs', 2)\nngettext('One file', 'Many files', 2)\n")
+        plurals: dict = {}
+        found = load().required_messages(self.root, plurals=plurals)
+        self.assertEqual(found, {(None, "Open"), ("state", "Open"), (None, "%n folder"), (None, "Closed"),
+                                 ("state", "Closed"), ("state", "One roof"), (None, "One file")})
+        self.assertEqual(plurals, {(None, "%n folder"): "%n folders", ("state", "One roof"): "Many roofs",
+                                   (None, "One file"): "Many files"})
 
     def test_the_apps_own_rules_from_its_po_messages(self):
         (self.root / "tools" / "po_messages.py").write_text('''
@@ -285,6 +301,44 @@ def messages(root):
     def test_without_po_messages_a_table_is_not_a_source_of_messages(self):
         self.source("page.py", "TABLE = {'Local fallback': 'Traduzione'}\n")
         self.assertEqual(load().required_messages(self.root), set())
+
+
+class Refusals(App):
+    def test_an_entry_without_translation_and_a_plural_without_its_plural_are_refused(self):
+        (self.root / "src" / "my_app" / "page.qml").write_text(
+            'Text { text: qsTr("%n item", "%n items", n) + qsTr("Other") }', encoding="utf-8")
+        self.po('msgid "%n item"\nmsgstr "%n elemento"\n\nmsgid "Other"\nmsgstr ""\n')
+        found = self.tool().check_all(self.root)
+        self.assertIn("it.po: asked with a number, without a plural: |%n item", found)
+        self.assertIn("it.po: not translated: |Other", found)
+        self.po('msgid "%n item"\nmsgid_plural "%n items"\nmsgstr[0] "%n elemento"\nmsgstr[1] "%n elementi"\n\n'
+                'msgid "Other"\nmsgstr "Altro"\n')
+        self.assertEqual(self.tool().check_all(self.root), [])
+
+    def test_a_dictionary_of_translations_in_the_code_is_refused(self):
+        """A translation is looked for in one place: po/. The four tables found in a Qt app on 20/11/2026 had these shapes."""
+        self.po('msgid "Send"\nmsgstr "Invia"\n\nmsgid "Stop"\nmsgstr "Ferma"\n\nmsgid "Close"\nmsgstr "Chiudi"\n')
+        calls = "_('Send'), _('Stop'), _('Close')\n"
+        for table in (("ITALIAN = {'Choose a file': 'Scegli un file della cartella', 'Not now': 'Non ora',\n"
+                       "           'Read aloud': 'Leggi ad alta voce', 'Speed': 'Velocità'}\n"),
+                      "labels = dict(send='Invia', stop='Ferma', close='Chiudi')\n"):
+            with self.subTest(table=table):
+                self.source("page.py", calls + table)
+                found = self.tool().check_all(self.root)
+                self.assertTrue(any(line.startswith("src/my_app/page.py:2: a dictionary of translations")
+                                    for line in found), found)
+        self.source("page.py", calls + "keys = {'send': 'Send', 'stop': 'Stop', 'close': 'Close'}\n")
+        self.assertEqual(self.tool().check_all(self.root), [], "English texts by their keys are not translations")
+
+    def test_the_app_says_which_tables_are_not_translations(self):
+        self.po("")
+        self.source("prompt.py", "PHRASES = {'it': {'unknown': 'non lo so', 'missing': 'il progetto non lo dice',\n"
+                                 "                   'default': 'è il valore di serie'}}\n")
+        self.assertTrue(self.tool().check_all(self.root))
+        (self.root / "tools" / "po_messages.py").write_text(
+            'NOT_TRANSLATIONS = {("src/my_app/prompt.py", "PHRASES"): "examples for a model, in its language"}\n',
+            encoding="utf-8")
+        self.assertEqual(self.tool().check_all(self.root), [])
 
 
 @unittest.skipUnless(shutil.which("xgettext") and shutil.which("msgmerge"),

@@ -17,8 +17,9 @@ failure.
 What an update never does: start an installer that is not the one named
 for the release's own version (an answer that pairs a newer tag with an
 older, duly signed installer would otherwise install that older one), read
-more than the release says, or leave the verified file where another
-process of the user could swap it before Setup reads it (hold()).
+more than the release says, or check a file another process of the user
+could still swap before Setup reads it: the check is made on the file
+already held (hold()).
 
 The module knows no app: whose releases, and which key signs them, is a
 Project the caller gives (app/services.py makes this app's).
@@ -33,6 +34,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import threading
@@ -44,7 +46,10 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ..i18n import _
+from ..data import atomic
 from . import minisign
+from .log import complain
+from .paths import Paths, normalized_path
 
 SIGNATURE_SUFFIX = ".minisig"
 SIGNATURE_MAX_BYTES = 4096
@@ -100,10 +105,6 @@ class Project:
     @property
     def downloads(self) -> str:
         return f"https://github.com/{self.repo}/releases/download/"
-
-    @property
-    def download_folder_prefix(self) -> str:
-        return f"{self.slug}-update-"
 
     @property
     def _prefix(self) -> str:
@@ -344,6 +345,7 @@ def latest_release(project: Project, timeout: float = 15.0) -> Release:
             raise UpdateError(_("unexpected answer from GitHub"))
         return parse_release(project, json.loads(raw))
     except urllib.error.HTTPError as e:
+        e.close()                       # the answer's body, not left to the collector
         error_type = NoRelease if e.code == 404 else UpdateError
         raise error_type(_("GitHub answered {code}").format(code=e.code), http_response=True) from None
     except UpdateError as e:
@@ -423,16 +425,17 @@ def installer_command(installer: Path, restart: bool = False) -> list[str]:
     return args
 
 
-_held: list = []        # the handles of the installers kept open (see hold)
+_held: dict = {}        # path -> handle of the installers kept open (see hold)
 
 
 def hold(path: Path) -> None:
-    """Windows: the verified installer kept open, with no write or delete
+    """Windows: the downloaded installer kept open, with no write or delete
     sharing, until the app exits: no other process of the user can replace
-    or rename it between the check and the moment Setup reads it (and
-    reads it again, elevated, when the app is installed for all users: the
-    file of a process of the user would then run as an administrator).
-    Setup only needs to read it. Elsewhere nothing to do."""
+    or rename it between the check (made on the file already held, see
+    download) and the moment Setup reads it (and reads it again, elevated,
+    when the app is installed for all users: the file of a process of the
+    user would then run as an administrator). Setup only needs to read it.
+    Elsewhere nothing to do."""
     if sys.platform != "win32":
         return
     import ctypes
@@ -445,47 +448,134 @@ def hold(path: Path) -> None:
     handle = kernel32.CreateFileW(str(path), generic_read, share_read, None, open_existing, 0, None)
     if handle in (None, ctypes.c_void_p(-1).value):
         raise OSError(ctypes.get_last_error(), "the installer could not be kept open")
-    _held.append(handle)
+    _held[normalized_path(path)] = handle
+
+
+def _let_go(path: Path) -> None:
+    """One installer kept open, let go: a refused one, so it can be removed."""
+    handle = _held.pop(normalized_path(path), None)
+    if handle is not None:
+        import ctypes
+        ctypes.windll.kernel32.CloseHandle(handle)
 
 
 def release_held() -> None:
     """The installers kept open, let go (at quit, and in the tests)."""
-    if sys.platform != "win32":
-        return
-    import ctypes
-    while _held:
-        ctypes.windll.kernel32.CloseHandle(_held.pop())
+    for stream in _receipts.values():
+        stream.close()
+    _receipts.clear()
+    for path in list(_held):
+        _let_go(path)
+
+
+_receipts = {}
+_RECEIPT = "installer.json"
+
+
+def _root(project: Project) -> Path:
+    return Paths.from_env(project.slug, project.exe_name).cache_folder / "installers"
+
+
+def _plain(path: Path, *, directory=False):
+    info = path.lstat()
+    kind = stat.S_ISDIR if directory else stat.S_ISREG
+    if (not kind(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or (not directory and info.st_nlink != 1)):
+        raise ValueError("unexpected installer path")
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]
 
 
 def download_folder(project: Project) -> Path:
-    """A new folder of its own for an installer, in the temporary folder."""
-    return Path(tempfile.mkdtemp(prefix=project.download_folder_prefix))
+    """A private directory. No receipt is published for an incomplete download."""
+    root = _root(project)
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _plain(root.parent, directory=True)
+    _plain(root, directory=True)
+    return Path(tempfile.mkdtemp(dir=root))
+
+
+def _remember(project: Project, path: Path) -> None:
+    path = normalized_path(path)
+    if path.parent.parent != _root(project):
+        return  # the caller supplied its own destination and owns its lifetime
+    _plain(path.parent.parent, directory=True)
+    _plain(path.parent, directory=True)
+    record = {"path": str(path), "project": project.repo, "identity": _plain(path)}
+    receipt = path.parent / _RECEIPT
+    stream = receipt.open("xb")
+    try:
+        if not atomic.try_lock(stream.fileno()):
+            raise OSError("the installer receipt is busy")
+        stream.write(json.dumps(record).encode())
+        stream.flush()
+        _receipts[path] = stream
+    except BaseException:
+        stream.close()
+        raise
+
+
+def _clean(project, folder):
+    _plain(folder, directory=True)
+    receipt = folder / _RECEIPT
+    _plain(receipt)
+    with receipt.open("r+b") as stream:
+        if not atomic.try_lock(stream.fileno()):
+            return
+        record = json.loads(stream.read(16385))
+        if not isinstance(record, dict) or record.get("project") != project.repo:
+            return
+        path = normalized_path(record["path"])
+        if (path.parent != folder or not project.is_installer(path.name)
+                or _plain(path) != record["identity"]):
+            return
+        path.unlink()
+    receipt.unlink()
+    if not any(folder.iterdir()):
+        folder.rmdir()
 
 
 def clean_downloads(project: Project) -> None:
-    """The installers of earlier updates, gone (Setup has finished with them
-    by the time the app starts again)."""
-    for folder in Path(tempfile.gettempdir()).glob(project.download_folder_prefix + "*"):
-        shutil.rmtree(folder, ignore_errors=True)
+    """Only a verified file with its own idle receipt. Never follow links or remove a tree."""
+    root = _root(project)
+    if not root.exists():
+        return
+    try:
+        _plain(root.parent, directory=True)
+        _plain(root, directory=True)
+        for folder in root.iterdir():
+            try:
+                _clean(project, normalized_path(folder))
+            except FileNotFoundError:
+                continue  # no receipt, or another start already handled it
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                complain("checking installer receipt", error)
+    except (OSError, ValueError) as error:
+        complain("checking installer folder", error)
 
 
 def download(project: Project, asset: Asset, dest: Path, progress: Callable[[int, int], None] | None = None,
              cancelled: threading.Event | None = None) -> Path:
-    """The asset, in dest, checked against its size, its SHA-256 and its
-    signature: a file that does not match is removed; without a SHA-256 or
-    a signature nothing is downloaded."""
+    """The asset, in dest, held (hold) and then checked against its size,
+    its SHA-256 and its signature, read back from the held file: what is
+    checked is what Setup will read. A file that does not match is let go
+    and removed; without a SHA-256 or a signature nothing is downloaded."""
     if not asset.sha256:
         raise UpdateError(_("the release gives no checksum for the installer: not downloaded"))
     if not asset.signature_url:
         raise UpdateError(_("the release gives no signature for the installer: not downloaded"))
     part = dest.with_name(dest.name + ".part")
-    digest, signed = hashlib.sha256(), minisign.blake2b()
+    if type(asset.size) is not int or not 0 <= asset.size <= INSTALLER_MAX_BYTES:
+        raise UpdateError(_("the file downloaded does not match the release: not started"))
+    limit = asset.size or INSTALLER_MAX_BYTES
+    if shutil.disk_usage(dest.parent).free < limit:
+        raise UpdateError(_("download failed ({code})").format(code="ENOSPC"))
     try:
         with _get(project, asset.signature_url, 30) as response:
             signature = response.read(SIGNATURE_MAX_BYTES).decode("utf-8", "replace")
         with _get(project, asset.url, 30) as response, open(part, "wb") as out:
             total = int(response.headers.get("Content-Length") or asset.size or 0)
-            limit = asset.size or INSTALLER_MAX_BYTES
+            if total < 0 or total > INSTALLER_MAX_BYTES:
+                raise UpdateError(_("the file downloaded does not match the release: not started"))
             done = 0
             while True:
                 if cancelled is not None and cancelled.is_set():
@@ -496,26 +586,21 @@ def download(project: Project, asset: Asset, dest: Path, progress: Callable[[int
                 if done + len(chunk) > limit:       # more than the release says: no disk filled with it
                     raise UpdateError(_("the file downloaded does not match the release: not started"))
                 out.write(chunk)
-                digest.update(chunk)
-                signed.update(chunk)
                 done += len(chunk)
                 if progress:
                     progress(done, total)
-        # a connection cut short ends the reading without an error
-        if (asset.size and done != asset.size) or digest.hexdigest().lower() != asset.sha256.lower():
-            raise UpdateError(_("the file downloaded does not match the release: not started"))
-        try:
-            trusted = minisign.verify(signed.digest(), signature, project.public_key)
-        except minisign.SignatureError:
-            trusted = ""
-        # the comment names the file: another release's installer, signed
-        # too, is not this one
-        if f"file:{asset.name}" not in trusted.split():
-            raise UpdateError(_("the installer is not signed by the project: not started"))
         part.replace(dest)
-        hold(dest)
+        try:
+            hold(dest)
+            _check(project, asset, dest, signature, limit)
+            _remember(project, dest)
+        except BaseException:
+            _let_go(dest)
+            dest.unlink(missing_ok=True)
+            raise
         return dest
     except urllib.error.HTTPError as e:
+        e.close()
         raise UpdateError(_("download failed ({code})").format(code=e.code)) from None
     except (urllib.error.URLError, OSError) as e:
         raise UpdateError(str(getattr(e, "reason", e))) from None
@@ -524,3 +609,28 @@ def download(project: Project, asset: Asset, dest: Path, progress: Callable[[int
             part.unlink()
         except OSError:
             pass
+
+
+def _check(project: Project, asset: Asset, path: Path, signature: str, limit: int) -> None:
+    """The installer on disk, read back after hold(), against the release's
+    size and SHA-256 and the project's signature (a connection cut short
+    ends the reading without an error, so the size counts too)."""
+    digest, signed = hashlib.sha256(), minisign.blake2b()
+    done = 0
+    with open(path, "rb") as held:
+        while chunk := held.read(CHUNK):
+            done += len(chunk)
+            if done > limit:
+                raise UpdateError(_("the file downloaded does not match the release: not started"))
+            digest.update(chunk)
+            signed.update(chunk)
+    if (asset.size and done != asset.size) or digest.hexdigest().lower() != asset.sha256.lower():
+        raise UpdateError(_("the file downloaded does not match the release: not started"))
+    try:
+        trusted = minisign.verify(signed.digest(), signature, project.public_key)
+    except minisign.SignatureError:
+        trusted = ""
+    # the comment names the file: another release's installer, signed
+    # too, is not this one
+    if f"file:{asset.name}" not in trusted.split():
+        raise UpdateError(_("the installer is not signed by the project: not started"))

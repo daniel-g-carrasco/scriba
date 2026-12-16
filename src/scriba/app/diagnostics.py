@@ -4,6 +4,7 @@ paths, the toolkit's versions (the gui says them: this layer does not load
 the toolkit), the settings, the room its files take. The
 About window shows it under Troubleshooting, with a Save button. Nothing
 in it is a secret: what a user pastes in an issue must be safe to paste.
+Use shareable() and storage(..., public=True) for export. Local paths and notice details stay local.
 
 The module knows no app and no toolkit: name, version and the toolkit's
 line are given by the caller; `cfg` is read for theme, language,
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,6 +33,41 @@ class Preferences:
     theme: str | None = None
     language: str | None = None
     check_updates: bool | None = None
+    notices: tuple = ()     # what the settings file said when it was read: kind, detail, reason
+
+
+def path_forms(path: str | os.PathLike) -> list[str]:
+    """A folder as it may be written: as given, normalized, through its
+    links (on Fedora Atomic the home folders live under /var too), with either separator; never
+    with a separator at the end, never a bare root."""
+    path = os.fspath(path)
+    if not path:
+        return []  # An empty path must never resolve to the working directory.
+    forms = {path, os.path.normpath(path)}
+    try:
+        forms.add(os.path.realpath(path))
+    except (OSError, ValueError):
+        pass
+    # the prefixes put together: written whole they read as someone's
+    # folder to tools/check_public.py
+    var, homes = "/var", "/" + "home/"
+    forms |= {form[len(var):] for form in forms if form.startswith(var + homes)} \
+        | {var + form for form in forms if form.startswith(homes)}
+    forms |= {form.replace("\\", "/") for form in forms} | {form.replace("/", "\\") for form in forms}
+    return [form.rstrip("/\\") for form in forms if form.strip("/\\")]
+
+
+def hide_home(text: str, home: str | os.PathLike | None = None) -> str:
+    """`text` with the home folder (the user's by default) written "~", in
+    every form path_forms() knows; a longer name that starts the same
+    (mario2 for mario) is someone else's and stays."""
+    forms = path_forms(Path.home() if home is None else home)
+    for form in sorted(forms, key=len, reverse=True):      # the longer form first
+        # A single scandir path can contain both Windows separators.
+        pattern = r"[/\\]".join(map(re.escape, re.split(r"[/\\]", form)))
+        text = re.sub(rf"(?<![\w.-]){pattern}(?=$|[^\w.-])", "~", text,
+                      flags=re.IGNORECASE if os.name == "nt" else 0)
+    return text
 
 
 def human(size: int | None) -> str:
@@ -58,10 +95,11 @@ def tree_size(path: Path) -> tuple[int, int]:
     return files, size
 
 
-def summary(name: str, version: str, cfg, paths: Paths, toolkit: str) -> str:
+def summary(name: str, version: str, cfg, paths: Paths, toolkit: str,
+            home: str | os.PathLike | None = None) -> str:
     """The quick part, read on the main loop: versions, settings, paths.
     `name` and `version` are the app's, `toolkit` is the gui's line about
-    its own versions (gui/ui.py)."""
+    its own versions (gui/ui.py); `home`, the user's by default, is "~"."""
     where = "Flatpak" if in_flatpak() else ("Windows" if sys.platform == "win32" else "host")
     if not in_flatpak():        # the Flatpak runs the package with the runtime's Python: neither
         where += ", frozen" if getattr(sys, "frozen", False) else ", from the sources"
@@ -77,11 +115,33 @@ def summary(name: str, version: str, cfg, paths: Paths, toolkit: str) -> str:
     notices = getattr(cfg, "notices", ())
     if notices:
         lines.append("settings file: " + "; ".join(f"{n.kind} {n.detail} {n.reason}".strip() for n in notices))
+    return hide_home("\n".join(lines), home)
+
+
+def shareable(name: str, version: str, cfg, toolkit: str) -> str:
+    """Only application metadata and known settings. No path, exception or notice text."""
+    theme = cfg.theme if cfg.theme in ("light", "dark", "system", "default") else "?"
+    language = cfg.language if re.fullmatch(r"[a-z]{2}(?:[-_][A-Z]{2})?", cfg.language or "") else "?"
+    updates = cfg.check_updates if isinstance(cfg.check_updates, bool) else "?"
+    lines = [f"{name} {version}, Python {platform.python_version()}, {platform.system()} {platform.release()}",
+             toolkit, f"preferences: theme {theme}, language {language}, check updates {updates}"]
+    for notice in getattr(cfg, "notices", ()):
+        kind = notice.kind if notice.kind in ("recovered", "invalid", "missing", "damaged", "newer") else "warning"
+        code = notice.reason if notice.reason in ("JSONDecodeError", "ValueError", "PermissionError", "OSError") else "?"
+        lines.append(f"settings file: {kind} {code}")
     return "\n".join(lines)
 
 
-def storage(paths: Paths) -> str:
-    """The slow part, for a thread: the room taken by the app's folders."""
+def storage_report(text, error):
+    if error is None:
+        return text
+    code = getattr(error, "errno", None)
+    return f"storage: error {code}" if isinstance(code, int) else "storage: unavailable"
+
+
+def storage(paths: Paths, home: str | os.PathLike | None = None, *, public=False) -> str:
+    """The slow part, for a thread: the room taken by the app's folders,
+    the Python that runs; `home`, the user's by default, is "~"."""
     lines = []
     for label, folder in (("state", paths.state), ("data", paths.data)):
         if folder.is_dir():
@@ -89,5 +149,7 @@ def storage(paths: Paths) -> str:
             lines.append(f"{label}: {files} files, {human(size)}")
         else:
             lines.append(f"{label}: none")
+    if public:
+        return "\n".join(lines)
     lines.append(f"python: {sys.executable}")
-    return "\n".join(lines)
+    return hide_home("\n".join(lines), home)

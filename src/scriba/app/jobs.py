@@ -424,14 +424,14 @@ def _fast_instead(request: Request, reason: Failure, models_dir) -> Request:
     return replace(request, model="turbo", custom=None)
 
 
-def usable_model(request: Request, models_dir=None) -> tuple[Request, list[str]]:
+def usable_model(request: Request, models_dir=None, cancelled=None) -> tuple[Request, list[str]]:
     """The request with a model that can be used: its custom model checked
     for its language (custom_models.usable), Fast in its place when it
     cannot be, with the sentence that says why."""
     if request.custom is None:
         return request, []
     try:
-        custom_models.usable(request.custom, request.language)
+        custom_models.usable(request.custom, request.language, cancelled)
     except custom_models.Unusable as e:
         return _fast_instead(request, e, models_dir), [_(CUSTOM_FALLBACK).format(reason=e)]
     return request, []
@@ -584,7 +584,7 @@ def run(request: Request, progress: Progress | None = None, cancelled: threading
         raise Failure(_("Models to download first: {names}.").format(names=", ".join(m.filename for m in lacking)),
                       str(models.folder() if models_dir is None else models_dir))
     chosen, notes = given_terms(request)
-    request, said = usable_model(request, models_dir)
+    request, said = usable_model(request, models_dir, cancelled)
     notes += said
     check(cancelled)
     folder_state = meeting_folders.find(source.resolve().parent)
@@ -721,8 +721,13 @@ def run(request: Request, progress: Progress | None = None, cancelled: threading
         names = naming.automatic(lines, named_spans, me)
         if me:
             names[me] = " ".join(request.my_name.split()) or "Io"
+        # Glossaries used to resume a queued job belong to the private profile.
+        export_terms = chosen.terms
+        if request.queue_job:
+            request = replace(request, terms=(), term_files=())
+            export_terms = ()
         outputs, stem, header = _write(request, source, folder, duration, language, language_probability, used,
-                                       lines, voices, names, chosen.terms, written_at=written_at, title_stem=title_stem)
+                                       lines, voices, names, export_terms, written_at=written_at, title_stem=title_stem)
         timings["write"] = progress.finish()
 
         if request.video:

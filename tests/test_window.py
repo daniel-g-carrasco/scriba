@@ -62,8 +62,10 @@ class TestApp(app_mod.App):
         self.backend = engines or fake_engines.FakeBackend(Path(tmp))
         self.saved = 0
 
-    def save_config(self):
+    def save_config(self, done=None):
         self.saved += 1
+        if done:
+            done(True)
 
 
 def close_test_window(test, window):
@@ -112,6 +114,63 @@ class WindowTest(unittest.TestCase):
 
     def state(self, window) -> str:
         return window.transcribe.stack.get_visible_child_name()
+
+    def test_meetings_share_the_switcher_and_expose_the_pending_count(self):
+        window = self.window()
+        window.show_meetings()
+        self.assertIs(window.views.get_visible_child(), window.meetings)
+        self.assertEqual(window.meetings.view.get_badge_number(), 0)
+        self.assertEqual(window.meetings.view.get_title(), "Meetings")
+        window.show_record()
+        self.assertIs(window.views.get_visible_child(), window.record)
+
+    def test_meeting_rows_recycle_and_keep_the_primary_and_menu_actions_reachable(self):
+        from datetime import datetime
+
+        from scriba.app.meetings import Meeting
+
+        window = self.window()
+        window.present()
+        shortcuts = next(controller for controller in window.toolbar_view.observe_controllers()
+                         if isinstance(controller, Gtk.ShortcutController)
+                         and controller.get_scope() == Gtk.ShortcutScope.MANAGED and controller.get_n_items() == 3)
+        for shortcut, name in zip(shortcuts, ("record", "transcribe", "meetings"), strict=True):
+            self.assertTrue(shortcut.get_action().activate(Gtk.ShortcutActionFlags.EXCLUSIVE, window.toolbar_view, None))
+            self.assertEqual(window.views.get_visible_child_name(), name)
+        page = window.meetings
+        self.assertTrue(_setup.spin(lambda: not page.scanning))
+        items = [Meeting(self.tmp / str(n), self.recording, None, datetime(2026, 12, 16), f"Review {n}", 60)
+                 for n in range(500)]
+        page.show_items(items)
+        self.assertEqual(page.model.get_n_items(), len(items))
+        self.assertLess(len(page._bound), len(items))
+        row = next(r for r, (item, *_rest) in page._bound.items() if item is items[0])
+        action = row.get_activatable_widget()
+        menu = page._bound[row][2]
+        self.assertEqual(row.get_accessible_role(), Gtk.AccessibleRole.LIST_ITEM)
+        self.assertEqual(action.get_accessible_role(), Gtk.AccessibleRole.BUTTON)
+        self.assertTrue(Gtk.test_accessible_has_property(action, Gtk.AccessibleProperty.LABEL))
+        self.assertTrue(Gtk.test_accessible_has_property(menu, Gtk.AccessibleProperty.LABEL))
+        self.assertTrue(_setup.spin(lambda: action.get_mapped() and action.get_width() > 0))
+        self.assertTrue(action.grab_focus())
+        self.assertTrue(window.child_focus(Gtk.DirectionType.TAB_FORWARD))
+        self.assertTrue(window.get_focus().is_ancestor(menu) or window.get_focus() is menu, window.get_focus())
+        page.show_items(items[:-1])
+        self.assertTrue(window.get_focus().is_ancestor(menu) or window.get_focus() is menu, window.get_focus())
+        self.assertTrue(window.child_focus(Gtk.DirectionType.TAB_BACKWARD))
+        self.assertIs(window.get_focus(), action)
+        from gi.repository import Gdk
+        keys = next(controller for controller in page.listing.observe_controllers()
+                    if isinstance(controller, Gtk.EventControllerKey)
+                    and controller.get_propagation_phase() == Gtk.PropagationPhase.CAPTURE)
+        self.assertTrue(keys.emit("key-pressed", Gdk.KEY_Down, 0, Gdk.ModifierType(0)))
+        second = next(r for r, (item, *_rest) in page._bound.items() if item is items[1])
+        self.assertIs(window.get_focus(), second.get_activatable_widget())
+        self.assertTrue(keys.emit("key-pressed", Gdk.KEY_Up, 0, Gdk.ModifierType(0)))
+        self.assertIs(window.get_focus(), action)
+        with mock.patch.object(window, "open_path") as opened:
+            page.listing.emit("activate", 0)
+            opened.assert_called_once_with(str(self.recording))
 
     def test_a_custom_model_chosen_starts_without_fast_when_the_voices_are_off(self):
         # the third review: "Transcribe" was off, Fast asked for, though the
@@ -426,8 +485,24 @@ class WindowTest(unittest.TestCase):
             window.open_path(str(self.recording))
             self.assertTrue(_setup.spin(lambda: "cannot be read" in window.transcribe.file_row.get_subtitle()))
         self.assertFalse(window.transcribe.start_button.get_sensitive())
-        window.open_path(str(self.tmp / "gone.mp3"))           # not there: said, nothing opened
+        with mock.patch.object(window, "toast") as toast:
+            window.open_path(str(self.tmp / "gone.mp3"))
+            self.assertTrue(_setup.spin(lambda: any("gone.mp3" in call.args[0] for call in toast.call_args_list)))
         self.assertEqual(window.transcribe.source, self.recording)
+        self.assertIn("cannot be read", window.transcribe.file_row.get_subtitle())
+
+    def test_a_late_file_check_cannot_replace_the_latest_choice(self):
+        window = self.opened()
+        page = window.transcribe
+        checks = []
+        with mock.patch("scriba.gui.transcribe.run_in_thread", side_effect=lambda work, done: checks.append(done)):
+            page.open(str(self.tmp / "other.wav"))
+            page.open(str(self.tmp / "gone.mp3"))
+        self.assertFalse(page.start_button.get_sensitive())
+        checks[1](False, None)
+        checks[0](True, None)
+        self.assertEqual(page.source, self.recording)
+        self.assertTrue(page.start_button.get_sensitive())
 
     def test_trim_controls_use_the_same_range_in_the_editor_and_read_only_view(self):
         from gi.repository import Gdk
@@ -458,6 +533,13 @@ class WindowTest(unittest.TestCase):
         control.waveform.key("cursor", Gdk.KEY_Right, Gdk.ModifierType(0))
         self.assertEqual(control.waveform.position, 161)
         self.assertEqual(control.selection.start, 160)
+        control.entries["start"].set_text("00:05")
+        control.entries["end"].set_text("00:04")
+        self.assertFalse(dialogs[0].get_response_enabled("trim"))
+        self.assertTrue(control.validation.get_visible())
+        control.entries["end"].set_text("00:05.001")
+        self.assertTrue(dialogs[0].get_response_enabled("trim"))
+        self.assertEqual(control.selection.interval, (5, 5.001))
         control.entries["start"].set_text("02:30")
         control.entries["end"].set_text("29:30")
         self.assertTrue(control.read_entries())
@@ -839,8 +921,9 @@ class WindowTest(unittest.TestCase):
         self.assertFalse(dialog.get_response_enabled("save"))
         entry.set_text("  Anna   Rossi  ")
         self.assertTrue(dialog.get_response_enabled("save"))
-        with mock.patch.object(self.app, "save_config", lambda: app_mod.App.save_config(self.app)):
+        with mock.patch.object(self.app, "save_config", lambda done=None: app_mod.App.save_config(self.app, done)):
             dialog.emit("response::save", "save")
+            self.assertTrue(_setup.spin(lambda: not self.app.saves.pending))
         self.assertEqual(page.result.me, "Speaker 1")
         self.assertEqual(page.entries["Speaker 1"].get_text(), "Anna Rossi")
         self.assertEqual(config.load(self.app.paths.config_file).my_name, "Anna Rossi")
@@ -882,17 +965,19 @@ class WindowTest(unittest.TestCase):
         window = self.window()
         window.show_result(made, jobs.Request(self.recording))
         entry = window.result.entries["Speaker 1"]
-        with mock.patch.object(self.app, "save_config", lambda: app_mod.App.save_config(self.app)), \
+        with mock.patch.object(self.app, "save_config", lambda done=None: app_mod.App.save_config(self.app, done)), \
                 mock.patch.object(window.toasts, "add_toast") as shown:
             entry.set_text("  Ada   Wells ")
             self.assertEqual(self.app.cfg.my_name, "Io")
             entry.emit("entry-activated")
+            self.assertTrue(_setup.spin(lambda: not self.app.saves.pending))
             self.assertEqual(config.load(self.app.paths.config_file).my_name, "Ada Wells")
             shown.assert_called_once()
             toast = shown.call_args.args[0]
             self.assertEqual(toast.get_title(), "Name saved in Preferences")
             self.assertEqual(toast.get_button_label(), "Undo")
             toast.emit("button-clicked")
+            self.assertTrue(_setup.spin(lambda: not self.app.saves.pending))
             self.assertEqual(config.load(self.app.paths.config_file).my_name, "Io")
             self.assertEqual(entry.get_text().strip(), "Ada   Wells")
             entry.emit("entry-activated")
@@ -935,7 +1020,7 @@ class WindowTest(unittest.TestCase):
         window.open_path(str(made.session))
         self.assertTrue(_setup.spin(lambda: window.nav.get_visible_page() is window.result))
         entry = window.result.entries["Speaker 1"]
-        with mock.patch.object(self.app, "save_config", lambda: app_mod.App.save_config(self.app)):
+        with mock.patch.object(self.app, "save_config", lambda done=None: app_mod.App.save_config(self.app, done)):
             entry.emit("entry-activated")  # opening the saved name does not promote it
             self.assertEqual(self.app.cfg.my_name, "Me")
             entry.set_text("Ada")
@@ -1143,7 +1228,7 @@ class WindowTest(unittest.TestCase):
         window = self.window()
         window.set_default_size(640, 700)
         window.save_state()
-        self.assertTrue(self.app.paths.window_state_file.exists())
+        self.assertTrue(_setup.spin(self.app.paths.window_state_file.exists))
         again = self.window()
         self.assertEqual(again.get_default_size(), (640, 700))
 
@@ -1159,7 +1244,9 @@ class WindowTest(unittest.TestCase):
     def test_the_about_window_has_the_troubleshooting_text(self):
         dialog = about_dialog(self.window(), self.app.cfg, self.app.paths, present=False)
         self.assertIn(APP_NAME, dialog.get_debug_info())
-        self.assertTrue(_setup.spin(lambda: "python:" in dialog.get_debug_info()))
+        self.assertTrue(_setup.spin(lambda: "data:" in dialog.get_debug_info()))
+        self.assertNotIn(str(self.app.paths.state), dialog.get_debug_info())
+        self.assertNotIn("python:", dialog.get_debug_info())
         self.assertNotIn("password", dialog.get_debug_info().lower())
 
     def test_a_newer_version_is_a_banner_in_the_window(self):
@@ -1449,7 +1536,7 @@ class RecordPageTest(unittest.TestCase):
         window.meetings.show_items([item])
         self.assertTrue(window.record.proposal_banner.get_revealed())
         self.assertIn("Automatic trim in", window.record.proposal_banner.get_title())
-        row = window.meetings.rows[0][1]
+        row = next(iter(window.meetings._bound))
         self.assertIn("Automatic trim in", row.get_subtitle())
         with mock.patch("scriba.gui.meetings_page.choose_trim") as choose:
             window.meetings.choose_latest()

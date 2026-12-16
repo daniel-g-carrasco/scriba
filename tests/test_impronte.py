@@ -11,7 +11,9 @@ is updated with tools/impronte.py --apply. Never the other way round.
 impronte/locali.json (optional, {"path": "why"}) lists the variants meant
 to be: those files may differ. An entry without its reason, of a file that
 is in no manifest, or of a file that is its fingerprint again, fails: the
-list can only get shorter.
+list can only get shorter. It is the only place where a variant is
+declared: a manifest row with a key tools/impronte.py does not write (a
+fingerprint or a note added by hand to make a changed copy pass) fails.
 
 The shared modules under src/ import the rest of the package relatively
 (`from . import minisign`, `from ..i18n import _`), never by the package's
@@ -30,6 +32,7 @@ from pathlib import Path
 import _setup
 
 LOCAL = "locali.json"
+ROW_KEYS = {"source", "target", "sha256", "baseline_version"}       # what tools/impronte.py writes in a row
 
 
 def fingerprint(data: bytes) -> str:
@@ -88,6 +91,20 @@ def fingerprint_problems(root: Path) -> list[str]:
     return out
 
 
+def manifest_problems(root: Path) -> list[str]:
+    """A line for every row with a key tools/impronte.py does not write."""
+    out = []
+    for name, manifest in manifests(root).items():
+        for item in manifest.get("files", []):
+            if item.get("baseline_version") != manifest.get("upstream_version"):
+                out.append(f"{item['target']}: inconsistent source revision in impronte/{name}")
+            extra = sorted(set(item) - ROW_KEYS)
+            if extra:
+                out.append(f"{item['target']}: {', '.join(extra)} written by hand in impronte/{name}. Bring the change "
+                           f"to the model, or declare the variant in impronte/{LOCAL} with its reason")
+    return out
+
+
 def local_problems(root: Path) -> list[str]:
     """A line for every entry of locali.json that has no reason, is in no
     manifest, or is its fingerprint again."""
@@ -137,6 +154,10 @@ class TheCopies(unittest.TestCase):
         found = local_problems(_setup.ROOT)
         self.assertEqual(found, [], "\n".join(found))
 
+    def test_the_manifests_hold_only_what_the_tool_writes(self):
+        found = manifest_problems(_setup.ROOT)
+        self.assertEqual(found, [], "\n".join(found))
+
     def test_the_shared_modules_never_name_the_package(self):
         found = import_problems(_setup.ROOT, _setup.PACKAGE)
         self.assertEqual(found, [], "\n".join(found))
@@ -161,6 +182,14 @@ class TheCheckItself(unittest.TestCase):
         if local is not None:
             (root / "impronte" / LOCAL).write_text(json.dumps(local), encoding="utf-8")
         return root
+
+    def test_matching_hashes_do_not_excuse_a_mixed_source(self):
+        root = self.app({"a": b"x"}, {"a": b"x"})
+        path = root / "impronte/comune.json"
+        manifest = json.loads(path.read_text())
+        manifest["upstream_version"] = "new"
+        path.write_text(json.dumps(manifest))
+        self.assertIn("inconsistent source revision", manifest_problems(root)[0])
 
     def test_a_clean_app_passes_and_line_ends_do_not_count(self):
         text = b"from . import minisign\nfrom ..i18n import _\n"
@@ -193,6 +222,19 @@ class TheCheckItself(unittest.TestCase):
         self.assertIn("gone.py: in no manifest", found[0])
         self.assertIn("log.py: it is the model's copy again", found[1])
         self.assertIn("paths.py: say why", found[2])
+
+    def test_a_row_made_to_fit_a_changed_copy_by_hand_is_seen(self):
+        changed = {"src/pkg/app/paths.py": b"changed\n"}
+        root = self.app(changed, changed)                   # the row carries the changed copy's fingerprint
+        self.assertEqual(fingerprint_problems(root) + manifest_problems(root), [])
+        path = root / "impronte" / "comune.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest["files"][0].update(baseline_sha256=fingerprint(b"model\n"), local_transformation="kept here")
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        found = manifest_problems(root)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("src/pkg/app/paths.py: baseline_sha256, local_transformation written by hand in "
+                      "impronte/comune.json", found[0])
 
     def test_a_shared_module_that_names_the_package_is_seen(self):
         text = b"import os\nfrom pkg.i18n import _\ndef f():\n    import pkg.app.paths\nfrom . import x\n"

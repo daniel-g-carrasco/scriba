@@ -45,7 +45,7 @@ def proposed_count(chosen: int | None, found: Read | None, remembered: int, most
     return min(people or remembered, most)
 
 
-def said(found: Read) -> tuple[str, str]:
+def said(found: Read, count: int | None = None, *, voices=True) -> tuple[str, str]:
     """The row of the Transcribe page: its title (where the people were
     read) and its subtitle (how many, who, and what becomes of them)."""
     title = {naming.TEAMS: _("Detected in the Teams call"),
@@ -56,11 +56,14 @@ def said(found: Read) -> tuple[str, str]:
             n=found.people))
     if found.names:
         facts.append(meeting_folders.names_said(list(found.names), NAMED_IN_ROW))
-    if found.people and found.names:
-        then = _("The number is proposed in “{row}”; after the transcription the names are proposed for the "
-                 "voices.").format(row=_("How Many People"))
-    elif found.people:
-        then = _("The number is proposed in “{row}”.").format(row=_("How Many People"))
+    if not voices:
+        then = _("Voice identification is off.")
+    elif count == 0:
+        then = _("The app counts the voices it hears")
+    elif count is not None:
+        then = _("Selected voice count: {count}").format(count=count)
     else:
-        then = _("After the transcription the names are proposed for the voices.")
-    return title, " · ".join(facts) + "\n" + then
+        then = ""
+    if voices and found.names:
+        then = (then + " " + _("After the transcription the names are proposed for the voices.")).strip()
+    return title, " · ".join(facts) + ("\n" + then if then else "")

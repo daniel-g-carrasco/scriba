@@ -15,33 +15,34 @@ A file of the app's own, updated in place, is replace() here or atomic.py.
 from __future__ import annotations
 
 import os
+import re
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
-from .atomic import replace_patiently
+from .atomic import replace_patiently, staged_bytes
 
 MAX_REVISIONS = 9999        # past this a folder is not a folder of revisions any more: something is wrong
 TEMPORARY_PREFIX = ".new-"  # a file being written, hidden on Linux, until it takes its name
+REVISION_SUFFIX = re.compile(r"(?P<stem>.*?)_R(?P<number>[0-9]{2,})")
 
 
 def _dotted(ext: str) -> str:
     return ext if not ext or ext.startswith(".") else "." + ext
 
 
-def free_name(folder: str | os.PathLike, stem: str, ext: str) -> Path:
+def free_name(folder: str | os.PathLike, stem: str, ext: str, *, first_revision: int = 0) -> Path:
     """The first of `stem.ext`, `stem_R01.ext`, `stem_R02.ext`... that is not
     in `folder`. `ext` may come with or without its dot. The answer is true
     when it is given: the writers below still take care that a file made in
     the meantime by someone else is not overwritten."""
     folder, ext = Path(folder), _dotted(ext)
-    candidate = folder / f"{stem}{ext}"
-    n = 0
-    while os.path.lexists(candidate):
-        n += 1
-        if n > MAX_REVISIONS:
-            raise FileExistsError(f"{folder / (stem + ext)}: {MAX_REVISIONS} revisions already there")
-        candidate = folder / f"{stem}_R{n:02d}{ext}"
-    return candidate
+    for number in range(first_revision, MAX_REVISIONS + 1):
+        name = stem if number == 0 else f"{stem}_R{number:02d}"
+        candidate = folder / f"{name}{ext}"
+        if not os.path.lexists(candidate):
+            return candidate
+    raise FileExistsError(f"{folder / (stem + ext)}: no available revision up to R{MAX_REVISIONS}")
 
 
 def _temporary(folder: Path, text: str) -> str:
@@ -80,32 +81,35 @@ def free_stem(folder: str | os.PathLike, stem: str, exts) -> str:
     raise FileExistsError(f"{folder / stem}: {MAX_REVISIONS} revisions already there")
 
 
-def claim(tmp: str | os.PathLike, folder: str | os.PathLike, stem: str, ext: str) -> Path:
+def claim(
+    tmp: str | os.PathLike, folder: str | os.PathLike, stem: str, ext: str, *, first_revision: int = 0,
+) -> Path:
     """A finished temporary file of `folder` under the first free name (see
-    free_name); the path it got. It takes its name with a hard link, which
+    free_name); the path it got. It takes its name with move_new, which
     fails rather than replace a file that appeared between the choice of
-    the name and the write: then the next free name is taken. Where the
-    disk has no hard links (FAT, some network shares) the rename is used,
-    after looking once more that the name is still free. The temporary
+    the name and the write: then the next free name is taken. The temporary
     file is gone afterwards, also when this fails."""
     folder, tmp = Path(folder), os.fspath(tmp)
     try:
         while True:
-            target = free_name(folder, stem, ext)
+            target = free_name(folder, stem, ext, first_revision=first_revision)
             try:
-                os.link(tmp, target)
+                move_new(tmp, target)
             except FileExistsError:
                 continue
-            except OSError:
-                if os.path.lexists(target):
-                    continue
-                os.replace(tmp, target)
-                return target
-            _discard(tmp)
             return target
     except BaseException:
         _discard(tmp)
         raise
+
+
+def write_revision(path: Path, data: bytes) -> Path:
+    """Publish bytes as the next numbered revision without replacing any file."""
+    path = Path(path)
+    match = REVISION_SUFFIX.fullmatch(path.stem)
+    stem, number = (match["stem"], int(match["number"])) if match else (path.stem, 0)
+    with staged_bytes(path, data) as tmp:
+        return claim(tmp, path.parent, stem, path.suffix, first_revision=number + 1)
 
 
 def temporary_name(folder: str | os.PathLike, suffix: str) -> Path:
@@ -123,21 +127,56 @@ def write_new(folder: str | os.PathLike, stem: str, ext: str, text: str) -> Path
     return claim(_temporary(folder, text), folder, stem, ext)
 
 
+@contextmanager
+def publish_new(path: Path, data: bytes | None = None):
+    """Stage bytes or stream text next to the target, then claim the exact name."""
+    if data is not None:
+        with staged_bytes(path, data) as tmp:
+            yield None
+            move_new(tmp, path)
+        return
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8-sig", newline="", dir=path.parent,
+                                     prefix=TEMPORARY_PREFIX, delete=False) as out:
+        try:
+            yield out
+            out.flush()
+            os.fsync(out.fileno())
+            out.close()
+            move_new(out.name, path)
+        finally:
+            out.close()
+            _discard(out.name)
+
+
 def move_new(source: str | os.PathLike, dest: str | os.PathLike) -> None:
     """`source` to `dest` on the same disk, never over a file that is there
-    (FileExistsError): a hard link and the old name removed, or where the
-    disk has no hard links a rename after looking that the name is free.
-    OSError when it cannot be moved (a file open in another program on
-    Windows): then it is where it was."""
+    (FileExistsError, and `source` stays where it is): the one way a file
+    takes its name here. A hard link, which fails on a taken name, and the
+    old name removed. Where the disk refuses hard links (FAT and exFAT,
+    some network shares, the documents portal of a Flatpak: EPERM, EXDEV,
+    ENOTSUP...) a rename that cannot replace either. On Windows the rename
+    refuses a taken name by itself. Elsewhere it would replace, so the name
+    is first made ours with an exclusive creation, which fails on a taken
+    name as the link does, and the rename goes over that empty file of
+    ours: the name holds nothing for an instant, never half a document
+    (the writers here flush `source` to the disk before). OSError when it
+    cannot be moved (a file open in another program on Windows): then it is
+    where it was."""
     source, dest = os.fspath(source), os.fspath(dest)
     try:
         os.link(source, dest)
     except FileExistsError:
         raise
     except OSError:
-        if os.path.lexists(dest):
-            raise FileExistsError(dest) from None
-        os.rename(source, dest)
+        if os.name == "nt":
+            os.rename(source, dest)
+            return
+        os.close(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        try:
+            os.replace(source, dest)
+        except BaseException:
+            _discard(dest)
+            raise
         return
     try:
         os.unlink(source)

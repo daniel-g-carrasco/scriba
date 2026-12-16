@@ -57,9 +57,11 @@ def tail_cut(elapsed, call_ended, output_silent_since):
 
 def cut_seconds(value):
     """Read the time shown by the trim field (mm:ss or h:mm:ss)."""
-    if re.fullmatch(r"(?:\d+:)?[0-5]?\d:[0-5]\d", value.strip()) is None:
+    if re.fullmatch(r"(?:\d+:)?[0-5]?\d:[0-5]\d(?:[.,]\d{1,3})?", value.strip()) is None:
         raise ValueError(value)
-    return sum(int(part) * 60 ** n for n, part in enumerate(reversed(value.strip().split(":"))))
+    whole, _, fraction = value.strip().replace(",", ".").partition(".")
+    return sum(int(part) * 60 ** n for n, part in enumerate(reversed(whole.split(":")))) + int(
+        fraction.ljust(3, "0")) / 1000
 
 
 def clip_interval(start, end, first, last):

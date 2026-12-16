@@ -341,7 +341,8 @@ class RecordLifecycleTest(unittest.TestCase):
         self.assertTrue(all(take.path.is_file() for take in recorder.takes))
         self.assertTrue(self.page.banner.get_revealed())
         self.assertIn(str(recorder.folder), self.page.banner.get_title())
-        self.assertIn("disk full", stderr.getvalue())
+        self.assertIn("finishing the recording: OSError", stderr.getvalue())
+        self.assertNotIn("disk full", stderr.getvalue())
         self.assertEqual(len(self.backend.monitors), 1)
 
     def test_start_failure_during_quit_blocks_exit_without_reopening_the_monitor(self):
@@ -508,7 +509,8 @@ class RecordLifecycleTest(unittest.TestCase):
             self.page.stop_all()
             self.assertTrue(_setup.spin(lambda: not ui.activities.active_count))
         self.assertEqual(self.blocked, [failure])
-        self.assertIn("audio cleanup failed", stderr.getvalue())
+        self.assertIn("stopping the meters: OSError", stderr.getvalue())
+        self.assertNotIn("audio cleanup failed", stderr.getvalue())
 
     def test_late_folder_selection_and_open_actions_do_not_change_files_or_settings_during_exit(self):
         previous = self.app.cfg.recordings_folder
@@ -569,7 +571,8 @@ class RecordLifecycleTest(unittest.TestCase):
             self.complete()
         self.assertEqual(self.backend.finishes, 1)
         self.assertEqual(self.page.last_error, "Microphone disconnected")
-        self.assertIn("notifications unavailable", stderr.getvalue())
+        self.assertIn("notifying about the recording: OSError", stderr.getvalue())
+        self.assertNotIn("notifications unavailable", stderr.getvalue())
 
     def test_exit_failure_uses_the_blocking_error_path_without_a_duplicate_desktop_notification(self):
         notices = []

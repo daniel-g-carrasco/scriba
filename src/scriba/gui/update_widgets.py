@@ -38,6 +38,13 @@ def update_title(app_name, version):
     return _("{app} {version} is available").format(app=app_name, version=version)
 
 
+def update_toast(app_name, version, show):
+    toast = Adw.Toast(use_markup=False, title=update_title(app_name, version),
+                      button_label=_("Update…"), timeout=5)
+    toast.connect("button-clicked", lambda *_args: show())
+    return toast
+
+
 def announce_update(app_name, version, *, requested, active, banner, show, notify):
     banner(version, show)
     if requested:

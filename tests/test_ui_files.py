@@ -49,7 +49,8 @@ class FileDialogTest(unittest.TestCase):
         self.assertEqual(len(window.messages), 1)
         self.assertIn("Access denied", window.messages[0])
         self.assertNotIn("g-io-error-quark", window.messages[0])
-        self.assertIn("Access denied", stderr.getvalue())
+        self.assertIn("choosing a file or folder: Error", stderr.getvalue())
+        self.assertNotIn("Access denied", stderr.getvalue())
 
     def test_a_chosen_unicode_folder_is_passed_as_its_complete_native_path(self):
         window, chosen = Window(), []
@@ -101,7 +102,8 @@ class DesktopLaunchTest(unittest.TestCase):
             ui.open_path(self.window, str(self.folder / "missing.txt"))
             self.assertTrue(_setup.spin(lambda: bool(self.window.messages)))
         self.assertIn("missing.txt", self.window.messages[0])
-        self.assertIn("missing.txt", stderr.getvalue())
+        self.assertIn("opening a file in the desktop: FileNotFoundError", stderr.getvalue())
+        self.assertNotIn("missing.txt", stderr.getvalue())
 
     def test_a_desktop_error_is_completed_and_reported(self):
         failure = GLib.Error.new_literal(Gio.io_error_quark(), "Desktop refused the file", Gio.IOErrorEnum.FAILED)
@@ -113,7 +115,8 @@ class DesktopLaunchTest(unittest.TestCase):
         self.assertEqual([(action, Path(path).resolve()) for action, path in launched],
                          [("launch", self.file.resolve())])
         self.assertIn("Desktop refused", self.window.messages[0])
-        self.assertIn("Desktop refused", stderr.getvalue())
+        self.assertIn("opening a file in the desktop: Error", stderr.getvalue())
+        self.assertNotIn("Desktop refused", stderr.getvalue())
 
     def test_a_desktop_error_before_launching_is_also_reported(self):
         failure = GLib.Error.new_literal(Gio.io_error_quark(), "Desktop unavailable", Gio.IOErrorEnum.FAILED)
@@ -125,7 +128,8 @@ class DesktopLaunchTest(unittest.TestCase):
             ui.open_path(self.window, str(self.file))
             self.assertTrue(_setup.spin(lambda: bool(self.window.messages)))
         self.assertIn("Desktop unavailable", self.window.messages[0])
-        self.assertIn("Desktop unavailable", stderr.getvalue())
+        self.assertIn("opening a file in the desktop: Error", stderr.getvalue())
+        self.assertNotIn("Desktop unavailable", stderr.getvalue())
 
     def test_reveal_selects_an_existing_file_and_opens_the_nearest_folder_for_a_missing_one(self):
         factory, launched = self.factory()

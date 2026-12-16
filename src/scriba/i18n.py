@@ -95,6 +95,23 @@ def translation_for(language: str) -> gettext.NullTranslations:
     return gettext.NullTranslations()
 
 
+def catalogue() -> gettext.NullTranslations:
+    """The catalogue loaded now (use() replaces it), for a text Python
+    translates in the QML's forms (the kit's Theme.tr)."""
+    return _translation
+
+
+def qt_catalogue() -> Path | None:
+    """The QML's catalogue of the language loaded now: the .qm that
+    tools/compile_po.py makes beside the .mo, read by Qt's own translator
+    (gui/casa/translator.py); English has one of its plurals alone."""
+    for directory in _locale_dirs():
+        path = directory / language() / "LC_MESSAGES" / f"{_domain}.qm"
+        if path.is_file():
+            return path
+    return None
+
+
 def _(message: str) -> str:
     return _translation.gettext(message)
 
@@ -111,6 +128,10 @@ def ngettext(singular: str, plural: str, n: int) -> str:
 
 def pgettext(context: str, message: str) -> str:
     return _translation.pgettext(context, message)
+
+
+def npgettext(context: str, singular: str, plural: str, n: int) -> str:
+    return _translation.npgettext(context, singular, plural, n)
 
 
 def language() -> str:

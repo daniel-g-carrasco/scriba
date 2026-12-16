@@ -78,6 +78,42 @@ class AtomicWrites(unittest.TestCase):
         self.assertEqual(atomic.read_json(self.file), ({"name": "new"}, None))
         self.assertEqual(atomic.read_json(backup), ({"name": "old"}, None))
 
+    def test_a_file_the_reader_refuses_does_not_take_the_place_of_the_readable_backup(self):
+        backup = self.dir / "work.json.bak"
+        seen = []
+
+        def readable(copy: Path) -> bool:
+            seen.append(copy)
+            try:
+                atomic.read_json(copy)
+            except ValueError:
+                return False
+            return True
+
+        atomic.write_json(self.file, {"name": "second"}, backup_ok=readable)
+        self.assertEqual(atomic.read_json(backup), ({"name": "old"}, None))     # accepted: it is the backup now
+        self.file.write_text('{"name": "sec', encoding="utf-8")                # damaged by something else
+        atomic.write_json(self.file, {"name": "third"}, backup_ok=readable)
+        self.assertEqual(atomic.read_json(self.file), ({"name": "third"}, None))
+        self.assertEqual(atomic.read_json(backup), ({"name": "old"}, None))     # refused: the last readable one stays
+        self.assertEqual(self.left(), ["work.json", "work.json.bak"])
+        self.assertEqual(len(seen), 2)
+        self.assertNotIn(self.file, seen)       # the reader is given a copy, never the file being replaced
+        self.assertNotIn(backup, seen)
+
+    def test_a_reader_that_raises_stops_the_save_and_leaves_both_files(self):
+        atomic.write_json(self.file, {"name": "second"})
+        second = self.file.read_bytes()
+
+        def newer_format(copy: Path) -> bool:
+            raise ValueError("written by a newer version")
+
+        with self.assertRaises(ValueError):
+            atomic.write_json(self.file, {"name": "third"}, backup_ok=newer_format)
+        self.assertEqual(self.file.read_bytes(), second)
+        self.assertEqual(atomic.read_json(self.dir / "work.json.bak"), ({"name": "old"}, None))
+        self.assertEqual(self.left(), ["work.json", "work.json.bak"])
+
     def test_the_indent_is_the_callers(self):
         atomic.write_json(self.file, {"a": {"b": 1}}, indent=2)
         self.assertEqual(self.file.read_bytes(), b'{\n  "a": {\n    "b": 1\n  }\n}\n')
@@ -91,6 +127,36 @@ class AtomicWrites(unittest.TestCase):
                 atomic.write_bytes(target, b"other")
         self.assertEqual(target.read_bytes(), b"\x00\x01data")
         self.assertEqual(sorted(p.name for p in target.parent.iterdir()), ["out.bin"])
+
+    def test_a_throwaway_file_rewritten_often_is_written_whole_without_waiting_for_the_disk(self):
+        target = self.dir / "status.json"
+        with mock.patch.object(os, "fsync", side_effect=AssertionError("fsync")) as fsync:
+            atomic.write_bytes(target, b"one", durable=False)
+            atomic.write_bytes(target, b"two", durable=False)
+        fsync.assert_not_called()
+        self.assertEqual(target.read_bytes(), b"two")
+        self.assertEqual(self.left(), ["status.json", "work.json"])
+        # a write that fails half way still leaves the old file whole and no temporary file
+        with mock.patch.object(os, "replace", side_effect=FileNotFoundError(2, "gone")), \
+                self.assertRaises(FileNotFoundError):
+            atomic.write_bytes(target, b"three", durable=False)
+        self.assertEqual(target.read_bytes(), b"two")
+        self.assertEqual(self.left(), ["status.json", "work.json"])
+
+    def test_a_throwaway_file_waits_for_windows_like_any_other(self):
+        target = self.dir / "status.json"
+        real, refusals = os.replace, [PermissionError(13, "held")]
+
+        def held_at_first(src, dst):
+            if refusals:
+                raise refusals.pop()
+            return real(src, dst)
+
+        with mock.patch.object(os, "replace", side_effect=held_at_first), \
+                mock.patch.object(time, "sleep") as slept:
+            atomic.write_bytes(target, b"now", durable=False)
+        self.assertEqual(target.read_bytes(), b"now")
+        self.assertEqual(slept.call_count, 1)
 
 
 class PatientRename(unittest.TestCase):

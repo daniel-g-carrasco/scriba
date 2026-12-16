@@ -510,20 +510,27 @@ class ResultPage(Adw.NavigationPage):
         if not name:
             return
         app.cfg.my_name = name
-        if not app.save_config():
-            app.cfg.my_name = previous
-            self._committed_names.pop(label)
-            return
-
         def undo(_toast):
             if app.cfg.my_name == name:
                 app.cfg.my_name = previous
-                if not app.save_config():
-                    app.cfg.my_name = name
+                app.save_config(lambda ok: self._restore_name(app, ok, previous, name))
 
-        toast = Adw.Toast(use_markup=False, title=_("Name saved in Preferences"), button_label=_("Undo"), timeout=5)
-        toast.connect("button-clicked", undo)
-        self.window.toasts.add_toast(toast)
+        def saved(ok):
+            if not ok:
+                self._restore_name(app, ok, name, previous)
+                self._committed_names.pop(label, None)
+            elif app.cfg.my_name == name:
+                toast = Adw.Toast(use_markup=False, title=_("Name saved in Preferences"),
+                                  button_label=_("Undo"), timeout=5)
+                toast.connect("button-clicked", undo)
+                self.window.toasts.add_toast(toast)
+
+        app.save_config(saved)
+
+    @staticmethod
+    def _restore_name(app, ok, current, previous):
+        if not ok and app.cfg.my_name == current:
+            app.cfg.my_name = previous
 
     def _chose_my_voice(self) -> None:
         selected = self.my_voice.get_selected()
@@ -561,10 +568,19 @@ class ResultPage(Adw.NavigationPage):
                 app = self.window.app
                 previous_name = app.cfg.my_name
                 app.cfg.my_name = name
-                if app.save_config():
-                    self._assign_my_voice(label, name, " ".join(previous_name.split()) or "Io")
-                    return
-                app.cfg.my_name = previous_name
+
+                def saved(ok):
+                    self._restore_name(app, ok, name, previous_name)
+                    if row is not self.my_voice:
+                        return
+                    if ok:
+                        self._assign_my_voice(label, name, " ".join(previous_name.split()) or "Io")
+                    else:
+                        with row.handler_block(self._my_voice_handler):
+                            row.set_selected(previous)
+
+                app.save_config(saved)
+                return
             with row.handler_block(self._my_voice_handler):
                 row.set_selected(previous)
 

@@ -88,7 +88,8 @@ class FolderOwnerTest(unittest.TestCase):
         self.pick()
         with contextlib.redirect_stderr(io.StringIO()) as stderr:
             self.complete(error=OSError("Access denied"))
-        self.assertIn("Access denied", stderr.getvalue())
+        self.assertIn("choosing a folder: OSError", stderr.getvalue())
+        self.assertNotIn("Access denied", stderr.getvalue())
         self.window.toast.assert_called_once()
         self.pick()
         self.complete()

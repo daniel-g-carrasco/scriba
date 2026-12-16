@@ -16,9 +16,6 @@ def _get_web(project: Project, url: str, timeout: float):
     return urllib.request.urlopen(request, timeout=timeout, context=updates.ssl_context())
 
 
-
-
-
 def _latest_web_release(project: Project, timeout: float) -> Release:
     """Resolve /latest and read the installer's digest from GitHub's asset list."""
     with _get_web(project, project.releases_url + "/latest", timeout) as response:

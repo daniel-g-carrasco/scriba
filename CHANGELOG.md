@@ -5,6 +5,22 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 are `0.x` while the app evolves. Stable Windows and Linux packages are
 available from GitHub Releases. Linux Flatpak builds and runtime checks use GNOME Platform 50. The app's metainfo carries a shorter description.
 
+## [0.1.25] - 2026-12-16
+
+### Changed
+- Meetings is the third view next to Record and Transcribe, with a count of the meetings that need something. Actions are taken from the row, also from the keyboard, and a list of thousands of meetings opens at once.
+- Trim checks typed values immediately and shows milliseconds.
+
+### Fixed
+- While paused, Scriba no longer reads participant names or call details, and the paused audio stays out of the saved tracks.
+- Custom Whisper models are checked by content before they are used.
+- An interrupted transcription resumes only with a permit kept in the user's own profile.
+- Queued transcriptions keep their order, run once, and stay available when another source disappears; pending glossaries no longer end up in exports.
+- Updates remove only installers that Scriba downloaded and verified, recognised by exact path and file identity.
+- Error reports hide the user's home folder.
+- Settings are saved without blocking the window and are all written before Scriba closes.
+- The people present in a call are no longer confused with the number of voices chosen for transcription.
+
 ## [0.1.24] - 2026-12-16
 
 ### Fixed

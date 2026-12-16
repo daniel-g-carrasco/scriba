@@ -239,7 +239,7 @@ def header_bar() -> Adw.HeaderBar:
 def report(where: str, error: BaseException) -> None:
     """A failure the window shows, written to stderr as well: an engine's
     Failure with the engine's own words (its sentence is on screen, and its
-    traceback says nothing), anything else with its traceback."""
+    traceback says nothing), other exceptions with the operation and type only."""
     from scriba.app.log import complain
     from scriba.app.task import Failure
     if isinstance(error, Failure):

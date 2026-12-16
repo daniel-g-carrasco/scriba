@@ -154,12 +154,24 @@ def migrate(data: dict) -> dict:
     return data
 
 
-def load(path: str | os.PathLike) -> Session:
+INDEX_BYTES = 32 * 1024 * 1024
+SESSION_BYTES = 128 * 1024 * 1024
+
+
+def load(path: str | os.PathLike, *, limit=SESSION_BYTES) -> Session:
     """The session in `path`. SessionError, with a sentence to show, when
     it cannot be read, is damaged, or is of a newer format."""
     path = Path(path)
     try:
-        raw = path.read_bytes()
+        with path.open("rb") as stream:
+            size = os.fstat(stream.fileno()).st_size
+            if size > limit:
+                raise ValueError("session size limit")
+            raw = stream.read(size + 1)
+            if len(raw) > size:
+                raise ValueError("session size limit")
+    except ValueError as error:
+        raise SessionError(_("The meeting file is too large: {name}").format(name=path.name), str(error)) from error
     except OSError as e:
         raise SessionError(_("The meeting file could not be read: {reason}").format(reason=e.strerror or e),
                            f"{type(e).__name__}: {e}") from e
@@ -170,7 +182,7 @@ def load(path: str | os.PathLike) -> Session:
         return from_json(migrate(data))
     except SessionError:
         raise
-    except (TypeError, ValueError) as e:            # bad JSON and bad UTF-8 are ValueErrors too
+    except (TypeError, ValueError, RecursionError) as e:  # bad JSON and bad UTF-8 are ValueErrors too
         raise SessionError(_("The meeting file is damaged and cannot be opened: {name}").format(name=path.name),
                            f"{type(e).__name__}: {e}") from e
 

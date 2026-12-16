@@ -354,6 +354,10 @@ class Reader(com.Indicator):
             if browser:
                 page, frame = self._meet_look(hwnd)
                 meeting, mute = page.in_call, page.mute
+                if not self.names:
+                    if meeting:
+                        return Reading("present", meeting=True, browser=browser, mute=mute)
+                    continue
                 tiles = [(teams.Person(name), rect) for name, rect in page.labels]
                 title = (meet.call_title(self._window_text(hwnd)) or "") if meeting else ""
                 # Meet does not mark the user's own tile: every label counts, once
@@ -440,7 +444,7 @@ class Reader(com.Indicator):
         super().close()
 
 
-def follow(told, stop: threading.Event, every=EVERY_S, opener=Reader):
+def follow(told, stop: threading.Event, every=EVERY_S, opener=Reader, *, identity=None):
     try:
         reader = opener()
     except OSError as error:
@@ -452,6 +456,9 @@ def follow(told, stop: threading.Event, every=EVERY_S, opener=Reader):
     try:
         while not stop.is_set():
             try:
+                if identity is not None:
+                    epoch = identity()
+                    reader.names = epoch is not None
                 reading = reader.read()
             except com.ElementGone:
                 # the window changed while it was read: a missed reading, the next one is right
@@ -465,7 +472,10 @@ def follow(told, stop: threading.Event, every=EVERY_S, opener=Reader):
             if absent == END_OBSERVATIONS:
                 reading = Reading("ended")
                 saw_meeting = False
-            told(reading)
+            if identity is None:
+                told(reading)
+            else:
+                told(reading, epoch=epoch if epoch is not None else -1)
             if stop.wait(every):
                 break
     finally:

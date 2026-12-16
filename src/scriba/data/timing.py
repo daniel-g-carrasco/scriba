@@ -28,6 +28,11 @@ def clock(t: float) -> str:
     return f"{h:d}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
 
+def trim_clock(t: float) -> str:
+    seconds, ms = divmod(round(t * 1000), 1000)
+    return clock(seconds) + (f".{ms:03d}" if ms else "")
+
+
 def srt_time(t: float) -> str:
     """`hh:mm:ss,mmm`, as SubRip wants it (a comma before the milliseconds)."""
     total = round(max(t, 0.0) * 1000)

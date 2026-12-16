@@ -21,7 +21,7 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from scriba import APP_ID, APP_NAME, ENV_PREFIX, PACKAGE_DIR, SLUG, WINDOWS, __version__, i18n  # noqa: E402
-from scriba.app import config, jobs, services
+from scriba.app import config, jobs, services, update_release, updates
 from scriba.app.model_downloads import ModelDownloads  # noqa: E402
 from scriba.app.backend import Backend  # noqa: E402
 from scriba.app.log import complain  # noqa: E402
@@ -236,6 +236,7 @@ class App(Adw.Application):
         self._drain_source = 0
         self._models_stopped_for_exit = False
         self.cfg: config.Config | None = None
+        self.saves = config.Saves(run_in_thread, self._settings_error)
         self.window: MainWindow | None = None
         self.installing = False    # reserved before Popen, until Setup closes the app or launch fails
         self._update_checks = False     # the checks made by themselves: on in do_startup (Windows)
@@ -294,9 +295,7 @@ class App(Adw.Application):
             self._windows_notifications()
             # The window schedules the check when it is shown.
             self._update_checks = True
-            from scriba.app import updates
-            project = services.project()
-            run_in_thread(lambda: updates.clean_downloads(project), lambda *_: None)    # the installers of earlier updates
+            run_in_thread(lambda: updates.clean_downloads(services.project()), self._installer_log)
 
     def do_activate(self):
         if self.closing or self.exit_ready:
@@ -450,6 +449,7 @@ class App(Adw.Application):
             return
         self.closing = True
         self._models_stopped_for_exit = False
+        self._saving_exit = False
         if not self._drain_source:
             self._drain_source = GLib.timeout_add(50, self._drain)
         window = self.window
@@ -486,7 +486,8 @@ class App(Adw.Application):
         # Stop downloads only after critical writes have succeeded. A failed
         # export can then leave the app open with its download service usable.
         if not self._models_stopped_for_exit:
-            if window is not None:
+            if window is not None and not self._saving_exit:
+                self._saving_exit = True
                 try:
                     state_saved = window.save_state()
                     settings_saved = self.save_config()
@@ -496,6 +497,8 @@ class App(Adw.Application):
                     self.block_exit(error)
                     self._drain_source = 0
                     return False
+            if activities.active_count:
+                return True
             self._models_stopped_for_exit = True
             if self._downloads is not None:
                 self._downloads.shutdown()
@@ -583,15 +586,15 @@ class App(Adw.Application):
 
     # -- settings ----------------------------------------------------------------------
 
-    def save_config(self) -> bool:
-        try:
-            config.save(self.cfg, self.paths.config_file)
-        except OSError as e:        # said: a setting that does not stick is a bug report
-            complain("saving the settings", e)
-            if self.window is not None:
-                self.window.toast(_("The settings could not be saved: {error}").format(error=e.strerror or e))
-            return False
-        return True
+    def save_config(self, done=None):
+        self.saves.submit(self.cfg, self.paths.config_file, done)
+
+    def _settings_error(self, error):
+        complain("saving the settings", error)
+        if self.closing and not self._ignore_settings_error:
+            self.block_exit(error)
+        elif self.window is not None:
+            self.window.toast(_("The settings could not be saved: {error}").format(error=str(error)))
 
     # -- notifications -----------------------------------------------------------------
 
@@ -682,7 +685,6 @@ class App(Adw.Application):
         self._update_timer = 0
         if self.closing or self.exit_ready or not self.cfg.check_updates:
             return False
-        from scriba.app import updates
         now = datetime.datetime.now()
         if updates.check_due(self.cfg.last_update_check, now, config.UPDATE_CHECK_INTERVAL_MINUTES / 60):
             self.check_updates(manual=False)
@@ -691,7 +693,6 @@ class App(Adw.Application):
     def check_updates(self, manual: bool) -> None:
         if self.closing or self.exit_ready:
             return
-        from scriba.app import updates
         if self._checking_updates is not None:
             self._checking_updates |= manual
             return
@@ -720,7 +721,6 @@ class App(Adw.Application):
                 return
             self._offer_update(release, bool(requested))
 
-        from scriba.app import update_release
 
         language = i18n.language()
         run_in_thread(lambda: updates.with_localized_notes(
@@ -811,6 +811,11 @@ class App(Adw.Application):
             release, manual = self._pending_release
             self._pending_release = None
             self._offer_update(release, manual)
+
+    @staticmethod
+    def _installer_log(_result, error):
+        if error is not None:
+            complain("installer receipts", error)
 
     def remember_installer(self, release, path) -> None:
         # updates.download holds the verified file against changes until exit.

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "group": "waveform",
-  "upstream_version": "ec7a5fc48b0b7dd54ed97a4e1b5fc0e3d873f035",
+  "upstream_version": "34d90d7427c7c5df43e68160fadcdfe59c5686fb",
   "mappings": [
     [
       "comune/src/core/waveform.py",
@@ -34,37 +34,37 @@
       "source": "comune/src/core/waveform.py",
       "target": "src/scriba/core/waveform.py",
       "sha256": "ae1c82f0250fe4c4b7a667bed4f52a1dcc555cfe5dcdb211ee4ceeb40168525d",
-      "baseline_version": "ec7a5fc48b0b7dd54ed97a4e1b5fc0e3d873f035"
+      "baseline_version": "34d90d7427c7c5df43e68160fadcdfe59c5686fb"
     },
     {
       "source": "comune/src/data/waveform_cache.py",
       "target": "src/scriba/data/waveform_cache.py",
       "sha256": "7d111713a6cde7e90621cf76bf3f36cdb59c986de58baf27ca2f7d75494014be",
-      "baseline_version": "ec7a5fc48b0b7dd54ed97a4e1b5fc0e3d873f035"
+      "baseline_version": "34d90d7427c7c5df43e68160fadcdfe59c5686fb"
     },
     {
       "source": "extras/waveform/waveform.css",
       "target": "src/scriba/gui/waveform.css",
       "sha256": "b9cab7d608e56c6428db560bd212e5670a378ae26eb1c2763345995e62a4314d",
-      "baseline_version": "ec7a5fc48b0b7dd54ed97a4e1b5fc0e3d873f035"
+      "baseline_version": "34d90d7427c7c5df43e68160fadcdfe59c5686fb"
     },
     {
       "source": "extras/waveform/waveform_view.py",
       "target": "src/scriba/gui/waveform_view.py",
       "sha256": "fdf5dc966feaf6d4be1f9f584d065cfafa3c9d6b466f54367b728322b64ff2ed",
-      "baseline_version": "ec7a5fc48b0b7dd54ed97a4e1b5fc0e3d873f035"
+      "baseline_version": "34d90d7427c7c5df43e68160fadcdfe59c5686fb"
     },
     {
       "source": "comune/tests/test_waveform.py",
       "target": "tests/test_waveform.py",
       "sha256": "6a9d62df320836ae5d0b9bd6f8b485ff0e57b3d04440084e79c5a1b6a5eabc13",
-      "baseline_version": "ec7a5fc48b0b7dd54ed97a4e1b5fc0e3d873f035"
+      "baseline_version": "34d90d7427c7c5df43e68160fadcdfe59c5686fb"
     },
     {
       "source": "comune/tests/test_waveform_cache.py",
       "target": "tests/test_waveform_cache.py",
       "sha256": "74e397dadbe6be8bbf8f01cce3ced13e2c7703653d0e529430cc4cf4ee872064",
-      "baseline_version": "ec7a5fc48b0b7dd54ed97a4e1b5fc0e3d873f035"
+      "baseline_version": "34d90d7427c7c5df43e68160fadcdfe59c5686fb"
     }
   ]
 }
