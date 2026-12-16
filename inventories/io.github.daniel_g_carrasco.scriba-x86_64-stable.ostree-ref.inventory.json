@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "artifact": "io.github.daniel_g_carrasco.scriba-x86_64-stable.ostree-ref",
-  "sha256": "2fc288bfb05047b8b3d2919d1dd87a16452d3ecf0de28ccea3236a0a29d9b61a",
-  "revision": "3b16805d7e3c63aff1148560192dda6dbbab8491",
+  "sha256": "7046d68473fc78efe34946b8d234df5063024032c6e42fcb62f1e3eb25cc2609",
+  "revision": "618a3bd853227f32fb9210f53f2aa118871342a1",
   "platform": "flatpak",
   "components": [
     {
@@ -56,5 +56,5 @@
       "version": "3.8.0"
     }
   ],
-  "ostree_commit": "8a5b6acd7bc8fdfbfc7374f8d4e607dc913a9310a74942a663cb4bdeb75bb6af"
+  "ostree_commit": "5663ea6d7ef8c8c78479b265b953b367ed3627c3c960bba837e7b483658a50e6"
 }
