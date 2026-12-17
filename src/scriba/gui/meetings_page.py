@@ -154,7 +154,7 @@ class MeetingsPage(Adw.Bin):
     def _focus_position(self):
         focused = self.window.get_focus()
         if focused is not None and not focused.get_ancestor(Gtk.Popover):
-            for row, (_, _, menu, cell) in self._bound.items():
+            for row, (_item, _line, menu, cell) in self._bound.items():
                 if focused is row or focused.is_ancestor(row):
                     return cell.get_position(), focused is menu or focused.is_ancestor(menu)
         return None, False
@@ -173,7 +173,7 @@ class MeetingsPage(Adw.Bin):
         target = current + (1 if key == Gdk.KEY_Down else -1)
         if 0 <= target < self.model.get_n_items():
             self.listing.scroll_to(target, Gtk.ListScrollFlags.FOCUS, None)
-            for row, (_, _, menu, cell) in self._bound.items():
+            for row, (_item, _line, menu, cell) in self._bound.items():
                 if cell.get_position() == target:
                     self._focus_action(row, menu, on_menu)
                     break
