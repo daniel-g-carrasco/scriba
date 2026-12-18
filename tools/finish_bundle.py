@@ -35,7 +35,6 @@ and on a developer's computer (under MSYS2 UCRT64, after pyinstaller):
 from __future__ import annotations
 
 import ast
-import hashlib
 import json
 import os
 import re
@@ -46,15 +45,18 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 try:
+    import avvisi_msys2
     import gstplay_receipt
+    import msys2_sources as ms
     from scriba_inventory import catalogues, interface_languages, package_notice_path
 except ModuleNotFoundError:
-    from tools import gstplay_receipt
+    from tools import avvisi_msys2, gstplay_receipt, msys2_sources as ms
     from tools.scriba_inventory import catalogues, interface_languages, package_notice_path
 
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = Path(sys.prefix)                       # MSYS2: C:/msys64/ucrt64
-PACKAGE_PREFIX = "mingw-w64-ucrt-x86_64-"
+PACKAGE_PREFIX = ms.PREFIX
+sha256 = ms.sha256
 KEEP_LOADERS = ("png", "svg", "jpeg", "gif", "ico", "bmp")     # gdk-pixbuf's, by the format in the file's name
 # modules nothing of the app loads (see the docstring), beside the loaders
 UNUSED_MODULES = ("gio_modules/libgiognutls.dll",)
@@ -268,11 +270,6 @@ def toc_entries(value):
         else:
             for item in value:
                 yield from toc_entries(item)
-
-
-def sha256(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def inventory(internal: Path, *, prefix: Path = PREFIX, root: Path = ROOT, toc_dir: Path | None = None) -> dict:
@@ -552,9 +549,9 @@ def packages_of(internal: Path) -> dict[str, str]:
     return {package["package"]: package["version"] for package in inventory(internal)["packages"]}
 
 
-def upstream_notices(record: dict, root: Path) -> list[Path]:
+def upstream_notices(record: dict, root: Path, *, generated: Path | None = None) -> list[Path]:
     """Validate source-derived notices before copying or replacing any output."""
-    short = record["package"].removeprefix(PACKAGE_PREFIX)
+    short = ms.safe_name(record["package"].removeprefix(PACKAGE_PREFIX))
     folder = root / "LICENSES" / "upstream" / short
     if not folder.is_dir():
         return []
@@ -565,33 +562,35 @@ def upstream_notices(record: dict, root: Path) -> list[Path]:
     if token in ("", ".", ".."):
         raise ValueError(f"unsafe upstream notice version: {short}")
     versioned = folder / "versions" / token
-    if versioned.is_dir():
+    if versioned.exists():
         folder = versioned
-    provenance = folder / "PROVENANCE.json"
-    evidence = json.loads(provenance.read_text(encoding="utf-8"))
-    if (evidence.get("schema_version"), evidence.get("package"), evidence.get("version")) != \
-            (1, record["package"], record["version"]):
+    else:
+        legacy = folder / avvisi_msys2.RECEIPT
+        if not legacy.is_file() or json.loads(legacy.read_bytes()).get("version") != record["version"]:
+            base = ms.safe_name(record.get("base", "mingw-w64-" + short))
+            spec = f"{short}:{base}:{ms.safe_version(record['version'])}"
+            command = f"python tools/avvisi_msys2.py . build/msys2-cache {spec}"
+            print(f"Missing MSYS2 notice. To prepare it locally: {command}", flush=True)
+            if generated is None:
+                raise ValueError(f"upstream notice package/version mismatch: {short}. Run {command}")
+            folder = avvisi_msys2.prepare(root, root / "build/msys2-cache", short, base, record["version"],
+                                         output=generated)
+    provenance = folder / avvisi_msys2.RECEIPT
+    evidence = json.loads(provenance.read_bytes())
+    if (evidence.get("schema_version"), evidence.get("package"), evidence.get("version")) != (
+            1, record["package"], record["version"]):
         raise ValueError(f"upstream notice package/version mismatch: {short}")
-    paths = []
-    for entry in evidence.get("files", []):
-        relative = PurePosixPath(entry["file"])
-        if relative.is_absolute() or ".." in relative.parts or chr(92) in entry["file"]:
-            raise ValueError(f"unsafe upstream notice path: {short}")
-        path = folder / Path(relative)
-        if not path.is_file() or sha256(path) != entry["sha256"]:
-            raise ValueError(f"upstream notice hash mismatch: {short}/{relative}")
-        paths.append(path)
-    if not paths:
-        raise ValueError(f"no upstream notice texts: {short}")
-    return [provenance, *paths]
+    return [provenance, *avvisi_msys2.checked_files(folder, evidence)]
 
 
 def licences(internal: Path, *, prefix: Path = PREFIX, root: Path = ROOT, toc_dir: Path | None = None,
-             out_dir: Path | None = None, licence_root: Path | None = None) -> None:
+             out_dir: Path | None = None, licence_root: Path | None = None,
+             generated: Path | None = None) -> None:
     """Write notices; separate roots allow review against an earlier bundle."""
     licence_root = root if licence_root is None else licence_root
     data = inventory(internal, prefix=prefix, root=root, toc_dir=toc_dir)
-    supplements = {record["package"]: upstream_notices(record, licence_root) for record in data["packages"]}
+    supplements = {record["package"]: upstream_notices(record, licence_root, generated=generated)
+                   for record in data["packages"]}
     out = out_dir if out_dir is not None else internal / "licenses"
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
@@ -630,7 +629,8 @@ def licences(internal: Path, *, prefix: Path = PREFIX, root: Path = ROOT, toc_di
             shutil.copy2(source, destination)
         upstream_files = []
         for source in supplements[package]:
-            relative = source.relative_to(licence_root / "LICENSES")
+            origin = generated if generated is not None and source.is_relative_to(generated) else licence_root
+            relative = source.relative_to(origin / "LICENSES")
             destination = out / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
@@ -693,6 +693,7 @@ def main(argv=None) -> int:
     parser.add_argument("bundle", nargs="?", type=Path, default=ROOT / "dist" / "Scriba")
     parser.add_argument("--toc-dir", type=Path)
     parser.add_argument("--inventory-revision", help="seal the final bundle for this application commit")
+    parser.add_argument("--stage-notices", type=Path, help="prepare missing MSYS2 notices for review in this directory")
     args = parser.parse_args(argv)
     bundle = args.bundle
     internal = bundle / "_internal"
@@ -701,7 +702,7 @@ def main(argv=None) -> int:
     print("taken out:", ", ".join(loaders(internal)))
     count, size = trim_unused_data(internal)
     print(f"Removed unused data: {count} files, {size} bytes")
-    licences(internal, toc_dir=args.toc_dir)
+    licences(internal, toc_dir=args.toc_dir, generated=args.stage_notices)
     missing = check(bundle) + unresolved(internal)
     if not missing and args.inventory_revision:
         from scriba_inventory import seal

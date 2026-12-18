@@ -28,7 +28,6 @@ from scriba.core import callmute, devices, meet, teams
 EVERY_S = 0.5
 END_OBSERVATIONS = 6
 PW_RENDERFULLCONTENT = 2
-TEAMS_EXECUTABLE = "ms-teams"
 UIA_CONTROL_TYPE = 30003        # UIA_ControlTypePropertyId
 BUTTON, TEXT = 50000, 50020     # UIA_ButtonControlTypeId, UIA_TextControlTypeId
 VT_I4 = 3
@@ -52,6 +51,11 @@ class Reading:
     browser: str = ""               # the browser's executable ("chrome") of a Meet call; "" for Teams
     mute: str = callmute.UNKNOWN    # the user's microphone in the call, where the window says it
     names: tuple[str, ...] = ()     # every person read, the user too where known: for the default title
+
+    @property
+    def in_call(self) -> bool:
+        """Whether the window showed a call, also one whose picture was not read."""
+        return self.meeting or self.state in ("ready", "minimized", "present")
 
 
 class CapturePolicy:
@@ -119,12 +123,7 @@ class Reader(com.Indicator):
         made = []
         try:
             for kind in (BUTTON, TEXT):
-                condition = ctypes.c_void_p()
-                com._checked(com._method(self._uia, com.IUIA_CREATE_PROPERTY_CONDITION, ctypes.c_int, com._VARIANT,
-                                         ctypes.POINTER(ctypes.c_void_p))(
-                    self._uia, UIA_CONTROL_TYPE, com._VARIANT(vt=VT_I4, value=kind), ctypes.byref(condition)),
-                    "CreatePropertyCondition")
-                made.append(condition)
+                made.append(self._property_condition(UIA_CONTROL_TYPE, com._VARIANT(vt=VT_I4, value=kind)))
             either = ctypes.c_void_p()
             com._checked(com._method(self._uia, IUIA_CREATE_OR_CONDITION, ctypes.c_void_p, ctypes.c_void_p,
                                      ctypes.POINTER(ctypes.c_void_p))(self._uia, made[0], made[1], ctypes.byref(either)),
@@ -179,7 +178,7 @@ class Reader(com.Indicator):
                     text, length = ctypes.create_unicode_buffer(32768), w.DWORD(32768)
                     if self._kernel.QueryFullProcessImageNameW(process, 0, text, ctypes.byref(length)):
                         name = devices.program_name(PureWindowsPath(text.value).name)
-                        if name == TEAMS_EXECUTABLE:
+                        if name == teams.EXECUTABLE:
                             windows.append((hwnd, ""))
                         elif (name in devices.BROWSERS and self._user32.IsWindowVisible(hwnd)
                               and meet.call_title(self._window_text(hwnd)) is not None):
@@ -444,13 +443,15 @@ class Reader(com.Indicator):
         super().close()
 
 
-def follow(told, stop: threading.Event, every=EVERY_S, opener=Reader, *, identity=None):
-    try:
-        reader = opener()
-    except OSError as error:
-        complain("opening Teams observations", error)
+def follow(told, stop: threading.Event, every=EVERY_S, opener=Reader, *, identity=None) -> bool:
+    """Until `stop` is set: the call's window read every `every` seconds
+    and given to `told`. A window that cannot be opened at all gives one
+    reading with its error and False (said in the log): the caller says
+    that the call's window is not read."""
+    reader = com.opened(opener, "opening Teams observations")
+    if reader is None:
         told(Reading("unavailable", error=True))
-        return
+        return False
     saw_meeting = False
     absent = 0
     try:
@@ -466,8 +467,7 @@ def follow(told, stop: threading.Event, every=EVERY_S, opener=Reader, *, identit
             except OSError as error:
                 complain("reading Teams observations", error)
                 reading = Reading("unavailable", error=True, covered=getattr(reader, "covered", None))
-            if reading.meeting or reading.state in ("ready", "minimized", "present"):
-                saw_meeting = True
+            saw_meeting = saw_meeting or reading.in_call
             absent = absent + 1 if saw_meeting and reading.state == "no-meeting" else 0
             if absent == END_OBSERVATIONS:
                 reading = Reading("ended")
@@ -480,3 +480,4 @@ def follow(told, stop: threading.Event, every=EVERY_S, opener=Reader, *, identit
                 break
     finally:
         reader.close()
+    return True

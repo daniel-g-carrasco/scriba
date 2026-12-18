@@ -13,6 +13,16 @@ da:"). Windows only; one IUIAutomation per thread (COM's apartment).
 Every COM method is called through its slot in the interface's table, with
 the argument and result types set (UIAutomationClient.h's order).
 
+UI Automation starts itself at the first condition a process asks for, and
+starts again once every IUIAutomation of the process is released. A second
+thread that asks for a condition while the first one's is still starting
+it gets E_FAIL (measured on 18/12/2026, Windows 11 26100: two threads
+together, 175 openings failed out of 400; none with the conditions asked
+one at a time, none while a third thread kept its own open). A recording
+starts two such threads at once, the mute's and the call window's, so the
+conditions are made in one place, one thread at a time, and an E_FAIL is
+asked again (Indicator._property_condition).
+
 The indicator's own phrases are read once from the package that draws it
 (system_phrases): the state is then told in whatever language Windows
 shows, and the word tables of core/callmute.py are the reserve.
@@ -23,6 +33,7 @@ from __future__ import annotations
 import ctypes
 import functools
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from ctypes import wintypes
@@ -40,7 +51,14 @@ TREE_SCOPE_DESCENDANTS = 4
 VT_BSTR = 8
 CLSCTX_INPROC_SERVER = 1
 RPC_E_CHANGED_MODE = 0x80010106
+E_FAIL = 0x80004005
 UIA_E_ELEMENTNOTAVAILABLE = 0x80040201
+
+# a condition refused with E_FAIL is asked again: at once it was given by the
+# eighth try at the latest (18/12/2026), here with a pause between two
+CONDITION_TRIES = 5
+CONDITION_WAIT_S = 0.05
+_CONDITIONS = threading.Lock()      # one thread at a time asks UI Automation for a condition
 
 # slots in the interfaces' tables (IUnknown takes 0-2)
 IUIA_ELEMENT_FROM_HANDLE, IUIA_CREATE_PROPERTY_CONDITION = 6, 23
@@ -86,7 +104,7 @@ def _resource(package: str, key: str) -> str:
     load.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.UINT, ctypes.c_void_p]
     load.restype = ctypes.c_long
     text = ctypes.create_unicode_buffer(512)
-    _checked(load(f"@{{{package}?{SHELL_RESOURCES}{key}}}", text, len(text), None), f"SHLoadIndirectString({key})")
+    _checked(load(f"@{{{package}?{SHELL_RESOURCES}{key}}}", text, len(text), None), "SHLoadIndirectString")
     return text.value
 
 
@@ -133,7 +151,16 @@ def _release(pointer) -> None:
         ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(table[2])(pointer)
 
 
-class ElementGone(OSError):
+class ComError(OSError):
+    """A COM call that failed: the operation, a word of this code, and its
+    HRESULT. The shared log records these without the exception text."""
+
+    def __init__(self, operation: str, hresult: int) -> None:
+        super().__init__(f"{operation}: 0x{hresult:08X}")
+        self.operation, self.hresult = operation, hresult
+
+
+class ElementGone(ComError):
     """UIA_E_ELEMENTNOTAVAILABLE: the element went away between finding it
     and reading it (a tray icon or a tile that changed, a window that
     closed). An expected missed reading, not a fault: the element is
@@ -142,8 +169,19 @@ class ElementGone(OSError):
 
 def _checked(hr: int, what: str) -> None:
     if hr < 0:
-        error = ElementGone if hr & 0xffffffff == UIA_E_ELEMENTNOTAVAILABLE else OSError
-        raise error(f"{what}: 0x{hr & 0xffffffff:08X}")
+        hr &= 0xffffffff
+        raise (ElementGone if hr == UIA_E_ELEMENTNOTAVAILABLE else ComError)(what, hr)
+
+
+def opened(opener: Callable[[], object], where: str):
+    """What `opener` makes on this thread, or None when UI Automation does
+    not open: said in the log under `where`, and the caller says what is
+    not followed. The one way a watch of the recording opens it."""
+    try:
+        return opener()
+    except OSError as e:
+        complain(where, e)
+        return None
 
 
 class Indicator:
@@ -181,16 +219,28 @@ class Indicator:
                      "CoCreateInstance(CUIAutomation)")
             text = self._oleaut.SysAllocString(INDICATOR_ID)
             try:
-                value = _VARIANT(vt=VT_BSTR, value=text)
-                _checked(_method(self._uia, IUIA_CREATE_PROPERTY_CONDITION, ctypes.c_int, _VARIANT,
-                                 ctypes.POINTER(ctypes.c_void_p))(self._uia, UIA_AUTOMATION_ID, value,
-                                                                  ctypes.byref(self._condition)),
-                         "CreatePropertyCondition")
+                self._condition = self._property_condition(UIA_AUTOMATION_ID, _VARIANT(vt=VT_BSTR, value=text))
             finally:
                 self._oleaut.SysFreeString(text)
         except BaseException:
             self.close()
             raise
+
+    def _property_condition(self, property_id: int, value: _VARIANT) -> ctypes.c_void_p:
+        """The condition "this property has this value", the caller's to
+        release. Made by one thread at a time, and asked again a few times
+        when UI Automation, still starting, refuses it (the module's note)."""
+        create = _method(self._uia, IUIA_CREATE_PROPERTY_CONDITION, ctypes.c_int, _VARIANT,
+                         ctypes.POINTER(ctypes.c_void_p))
+        made = ctypes.c_void_p()
+        with _CONDITIONS:
+            for left in range(CONDITION_TRIES - 1, -1, -1):
+                hr = create(self._uia, property_id, value, ctypes.byref(made))
+                if hr & 0xffffffff != E_FAIL or not left:
+                    break
+                time.sleep(CONDITION_WAIT_S)
+        _checked(hr, "CreatePropertyCondition")
+        return made
 
     def _text(self, element, slot: int) -> str:
         bstr = ctypes.c_void_p()
@@ -243,17 +293,16 @@ class Indicator:
 
 
 def follow(told: Callable[[str], None], stop: threading.Event, every: float = EVERY_S,
-           opener: Callable[[], Indicator] = Indicator) -> None:
+           opener: Callable[[], Indicator] = Indicator) -> bool:
     """Until `stop` is set: the indicator read every `every` seconds and its
     state (core/callmute.py) given to `told`, also when it did not change.
     A failed reading keeps the last state; the indicator that cannot be
-    opened at all gives UNKNOWN once and the thread ends (said in the log)."""
-    try:
-        indicator = opener()
-    except OSError as e:
-        complain("opening UI Automation for the call's mute", e)
+    opened at all gives UNKNOWN once and False (said in the log): the
+    caller says that the mute is not followed from here."""
+    indicator = opened(opener, "opening UI Automation for the call's mute")
+    if indicator is None:
         told(callmute.UNKNOWN)
-        return
+        return False
     reading = callmute.Reading(getattr(indicator, "phrases", callmute.NO_PHRASES))
     try:
         while not stop.wait(every):
@@ -264,3 +313,4 @@ def follow(told: Callable[[str], None], stop: threading.Event, every: float = EV
             told(state)
     finally:
         indicator.close()
+    return True

@@ -83,8 +83,18 @@ def note(text: str) -> None:
 
 
 def complain(where: str, error: BaseException) -> None:
-    """Keep the caller's fixed operation label and type, never paths, arguments or exception text."""
-    _write(f"{_name}: {where}: {type(error).__name__}")
+    """Only raise errors with a fixed code identifier as operation, never user data."""
+    details = []
+    operation = getattr(error, "operation", None)
+    if type(operation) is str and operation.isascii() and operation.isidentifier() and len(operation) <= 64:
+        details.append(operation)
+    for field in ("errno", "winerror", "hresult"):
+        value = getattr(error, field, None)
+        if type(value) is int and -(1 << 31) <= value < (1 << 32):
+            number = f"0x{value & 0xFFFFFFFF:08X}" if field == "hresult" else str(value)
+            details.append(f"{field} {number}")
+    suffix = f" [{', '.join(details)}]" if details else ""
+    _write(f"{_name}: {where}: {type(error).__name__}{suffix}")
 
 
 def install_excepthook(tell: Callable[[str], None] | None = None) -> None:

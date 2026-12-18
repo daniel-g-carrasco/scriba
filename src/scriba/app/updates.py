@@ -45,8 +45,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import quote
 
-from ..i18n import _
 from ..data import atomic
+from ..i18n import _
 from . import minisign
 from .log import complain
 from .paths import Paths, normalized_path

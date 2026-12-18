@@ -11,6 +11,7 @@ from scriba.core import callmute, devices, teams
 from scriba.core.teams import GROUP, IMAGE, MENU_ITEM, Element
 
 BUTTON, TEXT, TOOLBAR = 50000, 50020, 50021
+TEAMS = r"C:\Program Files\WindowsApps\MSTeams_invented\ms-teams.exe"
 PERSON_ID = "8:orgid:00000000-0000-0000-0000-00000000000{}"
 
 # the words of the call bar in each language: Italian and English as
@@ -183,6 +184,77 @@ class TitleTest(unittest.TestCase):
             self.assertEqual(recorder._teams_metadata(), ("", ""))
             recorder.teams_reading(Reading("ready", people=3, title="Piano lavori"))
             self.assertEqual(recorder._teams_metadata(), ("Piano lavori", ""))
+
+
+class UnrecognisedTest(unittest.TestCase):
+    """A Teams whose controls changed their ids (an update) reads as "no
+    call" with no error: it is told apart by the microphone Teams holds."""
+
+    def test_teams_holding_a_microphone_with_no_call_in_its_window_is_found_once(self):
+        seen = teams.Unrecognised()
+        found = [seen.look(at, "no-meeting", False, True, at - 1.0) for at in range(0, 200, 2)]
+        self.assertEqual(found.count(True), 1)
+        self.assertEqual(found.index(True) * 2, teams.UNRECOGNISED_AFTER)
+        self.assertTrue(seen.found)
+        self.assertFalse(seen.look(200, "no-meeting", False, False, 199.0))     # the call is over
+        self.assertFalse(seen.found)
+
+    def test_a_ringing_call_a_silent_wait_and_a_window_not_read_are_not_it(self):
+        seen = teams.Unrecognised()
+        self.assertFalse(any(seen.look(at, "no-meeting", False, True, at) for at in range(0, 50, 2)))
+        seen.look(50, "no-meeting", False, False, 50.0)                     # the microphone released: it starts over
+        self.assertFalse(any(seen.look(at, "no-meeting", False, True, at) for at in range(52, 100, 2)))
+        self.assertFalse(any(seen.look(at, state, False, True, at) for at in range(100, 300, 2)
+                             for state in ("unavailable", "error", "")))
+        waiting = teams.Unrecognised()                                      # before joining: nothing is played
+        self.assertFalse(any(waiting.look(at, "no-meeting", False, True, sound) for at in range(10, 300, 2)
+                             for sound in (None, 5.0)))
+
+    def test_a_call_read_once_proves_the_controls(self):
+        seen = teams.Unrecognised()
+        seen.look(0, "ready", True, True, 0.0)
+        # Teams keeps a microphone after the call: not a call that is not recognised
+        self.assertFalse(any(seen.look(at, "no-meeting", False, True, at) for at in range(2, 300, 2)))
+
+    def test_the_recorder_says_it_once_and_the_page_shows_it_while_it_lasts(self):
+        from test_recorder import gstreamer
+        from scriba.app import recording
+        from scriba.app.teams import Reading
+        in_call = devices.Device("mic", "Headset", devices.INPUT, programs=(TEAMS,))
+        with tempfile.TemporaryDirectory() as folder:
+            plan = devices.Plan(None, (devices.Device("out", "Headset", devices.OUTPUT),))
+            recorder = gstreamer().Recorder(plan, Path(folder), "invented")
+            recorder._state, recorder.teams_names = "recording", True
+            recorder.teams_reading(Reading("no-meeting"))
+            with unittest.mock.patch("scriba.app.recorder.note") as noted:
+                for at in range(0, 121, 2):
+                    recorder._last_output_sound = float(at)                 # the others are heard
+                    recorder._check_call([in_call], float(at))
+            self.assertEqual([(e.kind, e.at) for e in recorder.snapshot().events],
+                             [(recording.CALL_UNRECOGNISED, float(teams.UNRECOGNISED_AFTER))])
+            noted.assert_called_once()
+            self.assertEqual(recorder.snapshot().teams_state, recording.CALL_UNRECOGNISED)
+            recorder._check_call([devices.Device("mic", "Headset", devices.INPUT)], 122.0)
+            self.assertEqual(recorder.snapshot().teams_state, "no-meeting")
+
+    def test_the_recorder_says_which_watch_did_not_open(self):
+        # 11/12/2026 and 18/12/2026: UI Automation refused one of the two watches, and nothing told the user
+        from test_recorder import gstreamer
+        from scriba.app import recording
+
+        def refused():
+            raise OSError("CreatePropertyCondition: 0x80004005")
+        with tempfile.TemporaryDirectory() as folder:
+            plan = devices.Plan(None, (devices.Device("out", "Headset", devices.OUTPUT),))
+            recorder = gstreamer().Recorder(plan, Path(folder), "invented")
+            recorder._state, recorder.teams_names = "recording", True
+            recorder.call_indicator = recorder.teams_reader = refused
+            with unittest.mock.patch("scriba.app.callmute.complain"):
+                recorder._watch_call()
+                recorder._watch_teams()
+            status = recorder.snapshot()
+            self.assertEqual([e.kind for e in status.events], [recording.NO_MUTE_INDICATOR, recording.NO_CALL_WINDOW])
+            self.assertEqual(status.teams_state, "error")
 
 
 class ReaderTest(unittest.TestCase):

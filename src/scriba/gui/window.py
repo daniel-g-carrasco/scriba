@@ -19,11 +19,13 @@ app's icon).
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GObject, Gtk  # noqa: E402
 
 from scriba import APP_NAME, WINDOWS  # noqa: E402
 from scriba.app.settings import WindowState  # noqa: E402
@@ -41,7 +43,6 @@ from .transcribe import TranscribePage  # noqa: E402
 from .ui import drive_meeting_work, file_dialog_done, header_bar, report, run_in_thread  # noqa: E402
 from .ui import open_path as ui_open_path  # noqa: E402
 
-NARROW = "max-width: 640sp"     # under this the view switcher goes to the bottom of the window
 # the kinds of file the dialog offers first; any file can still be chosen
 MEDIA_TYPES = ("audio/*", "video/*")
 MEDIA_SUFFIXES = ("mkv", "mp4", "m4a", "mp3", "wav", "webm", "ogg", "opus", "flac", "mov", "aac", "wma")
@@ -51,8 +52,8 @@ _WindowBase = Gtk.ApplicationWindow if WINDOWS else Adw.ApplicationWindow
 
 class MainWindow(_WindowBase):
     def __init__(self, app):
-        super().__init__(application=app, title=APP_NAME, default_width=640, default_height=820,
-                         width_request=360, height_request=480)
+        # Leave room for the header at 250% on Windows (550sp becomes 687.5 logical pixels).
+        super().__init__(application=app, title=APP_NAME, default_width=720, default_height=820)
         self.app = app
         self.backend = app.backend
         self.work = MeetingWork(app.paths.state)
@@ -164,11 +165,6 @@ class MainWindow(_WindowBase):
         self.views.add_titled_with_icon(self.transcribe, "transcribe", _("Transcribe"), "document-edit-symbolic")
         self.meetings.view = self.views.add_titled_with_icon(
             self.meetings, "meetings", _("Meetings"), "folder-documents-symbolic")
-        # the switcher is the title; in a narrow window a bar at the bottom
-        # takes its place (libadwaita's own pattern, through a breakpoint)
-        self.switcher = Adw.ViewSwitcher(stack=self.views, policy=Adw.ViewSwitcherPolicy.WIDE)
-        header.set_title_widget(self.switcher)
-        self.switcher_bar = Adw.ViewSwitcherBar(stack=self.views)
         shortcuts = Gtk.ShortcutController()
         shortcuts.set_scope(Gtk.ShortcutScope.MANAGED)
         for index, name in enumerate(("record", "transcribe", "meetings"), 1):
@@ -189,11 +185,14 @@ class MainWindow(_WindowBase):
         view.add_top_bar(self.update_banner)
         view.add_top_bar(self.models_banner)
         view.set_content(self.views)
+        self.switcher = Adw.ViewSwitcher(stack=self.views, policy=Adw.ViewSwitcherPolicy.WIDE)
+        header.set_title_widget(self.switcher)
+        self.switcher_bar = Adw.ViewSwitcherBar(stack=self.views)
         view.add_bottom_bar(self.switcher_bar)
-        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(NARROW))
-        narrow.add_setter(self.switcher_bar, "reveal", True)
-        narrow.add_setter(self.switcher, "visible", False)
         frame = Adw.BreakpointBin(child=view, width_request=360, height_request=480)
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 550sp"))
+        narrow.add_setter(self.switcher_bar, "reveal", True)
+        narrow.add_setter(header, "title-widget", GObject.Value(Gtk.Widget))
         frame.add_breakpoint(narrow)
         return Adw.NavigationPage(child=frame, title=APP_NAME, tag="main")
 
@@ -246,8 +245,12 @@ class MainWindow(_WindowBase):
         self.update_banner.set_title(update_widgets.update_title(APP_NAME, version))
         self.refresh_update_banner()
 
-    def toast(self, text: str) -> None:
-        self.toasts.add_toast(Adw.Toast(use_markup=False, title=text, timeout=5))
+    def toast(self, text: str, *, folder: Path | None = None) -> None:
+        toast = Adw.Toast(use_markup=False, title=text, timeout=5)
+        if folder is not None:
+            toast.set_button_label(_("Open Folder"))
+            toast.connect("button-clicked", lambda *_: ui_open_path(self, str(folder)))
+        self.toasts.add_toast(toast)
 
     def show_update_toast(self, version: str, asked) -> None:
         self.toasts.add_toast(update_widgets.update_toast(APP_NAME, version, asked))
@@ -329,8 +332,7 @@ class MainWindow(_WindowBase):
         if finished.pending:
             return
         if self.transcribe.busy:
-            self.toast(_("Recorded in {path}: open it once the transcription in progress is done.").format(
-                path=finished.recording))
+            self.toast(_("Recording saved."), folder=finished.recording.parent)
             return
         self.open_path(str(finished.recording))
 

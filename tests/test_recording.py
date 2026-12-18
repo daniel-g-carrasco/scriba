@@ -80,6 +80,7 @@ class FinishTest(unittest.TestCase):
         work.mkdir()
 
         def measure(_path, _progress, _cancelled, *, began, ended):
+            self.assertFalse((work / "track0.wav").exists())
             verdict = .8 if began == 0 else 0
             return [Window(began, ended, verdict, 0, -20, -20)], 40
 

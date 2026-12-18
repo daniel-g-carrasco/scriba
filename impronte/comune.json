@@ -1,7 +1,7 @@
 {
   "format": 1,
   "group": "comune",
-  "upstream_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a",
+  "upstream_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6",
   "mappings": [
     [
       "comune/src/app/win32.py",
@@ -198,6 +198,18 @@
     [
       "comune/tools/make_icons.py",
       "tools/make_icons.py"
+    ],
+    [
+      "comune/tests/test_tool_avvisi_msys2.py",
+      "tests/test_tool_avvisi_msys2.py"
+    ],
+    [
+      "comune/tools/avvisi_msys2.py",
+      "tools/avvisi_msys2.py"
+    ],
+    [
+      "comune/tools/msys2_sources.py",
+      "tools/msys2_sources.py"
     ]
   ],
   "replacements": [],
@@ -206,295 +218,313 @@
       "source": "comune/src/app/diagnostics.py",
       "target": "src/scriba/app/diagnostics.py",
       "sha256": "984a6c34288f70fa50a99bc64f29c648733be804cf86bed9e50d049fd5d623ce",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/src/app/errorlog.py",
       "target": "src/scriba/app/errorlog.py",
       "sha256": "b4cb25ef43d13b43b7efe4c39c4bbd049aa176cea311d0376ce674b0ea2cc8fa",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/src/app/log.py",
       "target": "src/scriba/app/log.py",
-      "sha256": "f3464fd865286dc492498d1366a6f3905bf2905bf94cb329bb0ef58de70eb64b",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "sha256": "341d9bf4722624e12629744de9f356cad1b02eb1564390775d50e7aff2bb6984",
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/src/app/minisign.py",
       "target": "src/scriba/app/minisign.py",
       "sha256": "c28cea775dabd1b9c6a7b019f9078fd0a3c045426151e870fb25840ffd1763bb",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/src/app/paths.py",
       "target": "src/scriba/app/paths.py",
       "sha256": "749f9c2e6b7a3d93124c5e05c676d0edfcfc24c6c3a165eb981227be41906e6e",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/src/app/process.py",
       "target": "src/scriba/app/process.py",
       "sha256": "6bc49dbd7c3201f03a3d313c16987dd2b421899baff6d773ae3a1e1f72fbe2a2",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/src/app/settings.py",
       "target": "src/scriba/app/settings.py",
       "sha256": "64155f8902cb73ec78c65b36c225e15f89b2f0c70b929e5603892077b6525832",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/src/app/task.py",
       "target": "src/scriba/app/task.py",
       "sha256": "a6ed643f90f857f8d45b6fc8e613fd398604e3994f7b515cef50e42480ecd72e",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/src/app/updates.py",
       "target": "src/scriba/app/updates.py",
-      "sha256": "14501e5e126c6887863fb74c7aca0ec600e58b400971f532c4346ccdaa4014ef",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "sha256": "5ed3962bbcfc8d7d6ba1a93a74aee157ecf541cb80c3172921f66af1f470d060",
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/src/app/win32.py",
       "target": "src/scriba/app/win32.py",
       "sha256": "bab7b6cb37d1be1e7b59972598a6ff1d5eba908a6bb97805a1fd549d310ecd08",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/src/app/wintoast.py",
       "target": "src/scriba/app/wintoast.py",
       "sha256": "a7e3c41ae49f989db66b031fde371aebc0245d8f7f4b8df1b3ce074487d640b3",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/src/core/activity.py",
       "target": "src/scriba/core/activity.py",
       "sha256": "4e0a8115cbb502986f64ccdbd0a02c9fb253e13e9289334ab74224709ffb0d46",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/src/data/atomic.py",
       "target": "src/scriba/data/atomic.py",
       "sha256": "c63171a42bc34dbade73961b8bcdd506f6962fa99c2013545f8fd2a4616d2846",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/src/data/files.py",
       "target": "src/scriba/data/files.py",
       "sha256": "a2a654480fae933aa50b5c56c293deb578a6e895ad4e7959188093c4dbe44e68",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/src/i18n.py",
       "target": "src/scriba/i18n.py",
       "sha256": "a806274ff51d92acf8a16a1bf327ab025f1bb95778ee5badd70841094fc7be71",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/_ceilings.py",
       "target": "tests/_ceilings.py",
       "sha256": "99cc7cdecf1c1c4865240c338f35e604b5e3b0fda572d3ddb41dd89b7de11dde",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/_userfolders.py",
       "target": "tests/_userfolders.py",
-      "sha256": "9cfbae91dfc40239263168be6717d6f67803a26f5c4fd2c0081ce0204cbeca39",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "sha256": "e976d122fdf07280ec83488f80f8cfc7ac43fcf7d950d1981b826c1548629141",
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_activity.py",
       "target": "tests/test_activity.py",
       "sha256": "5ae8fa834c92c8a652f8de4dd33fd75a1a100afe2e44f702020959a246b138cc",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_atomic.py",
       "target": "tests/test_atomic.py",
       "sha256": "7daa1db364ad0dafebc96fae0cb318b87bbb19c36c3a7e4eb3c347981dc7f363",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_ceilings.py",
       "target": "tests/test_ceilings.py",
       "sha256": "51eedacbcc8feb2f86b5d5916fc2496ca8837f28e29d682d5130084cfc90b16c",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_diagnostics.py",
       "target": "tests/test_diagnostics.py",
       "sha256": "4e1cedead4c3f3b04cc60e3cf1fa6d491e78bfc911df6dc024970ccd0064e85e",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_errorlog.py",
       "target": "tests/test_errorlog.py",
       "sha256": "cef22a77d469a3ca98621f4b9e71b22b17bfe744fa625f78dea6217778cb3a45",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_files.py",
       "target": "tests/test_files.py",
       "sha256": "2ad26049aff4aaef1bf762e90a5bdd7a1777eb5ae7fea213de31d1442a0a6496",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_i18n.py",
       "target": "tests/test_i18n.py",
       "sha256": "45acd92dcd6873c11551041adecd9519590cb80c433e0679df9a20e66d30a077",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_impronte.py",
       "target": "tests/test_impronte.py",
       "sha256": "bf40f488972a916e6e40364a6b0833950edadafeed81426f7275ca27d6ab1bff",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_log.py",
       "target": "tests/test_log.py",
-      "sha256": "f88c861ea040deff62c671b27d85d66ee070e9071c0c0eb8c6034cea65f096e4",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "sha256": "4f77488251455e55cc05c4f438d866a2d3cbb794f30ec6ccd1f4da0f22f9e638",
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_minisign.py",
       "target": "tests/test_minisign.py",
-      "sha256": "f0603b234348ed64084ea9db9ad8f875a45acf362f54a43c20741d5652a723be",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "sha256": "19021723e3804c9c51674e206d342997b197b69485be1a0fa8cec7c164247335",
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_paths.py",
       "target": "tests/test_paths.py",
       "sha256": "cb0552e62bce974f9efa6d3aac8d980878d3b8faecc1b492731af45afa80cbbf",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_process.py",
       "target": "tests/test_process.py",
       "sha256": "ac6f3763fbf42a12c9da9f1036dbc01fa07ace8a15ac42586dcdf0a1e5ba4576",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_settings.py",
       "target": "tests/test_settings.py",
       "sha256": "3eb5003dfeee6bdce54a5b79eeb3be9de8398c8e833f8ea4bc7cd2e14925ac96",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_strati.py",
       "target": "tests/test_strati.py",
       "sha256": "fc95f7279c4adf55d8fd440d67dfd59734da67c151e64cae23f4487fe107455b",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_task.py",
       "target": "tests/test_task.py",
       "sha256": "e7c540f53f03d0189c28bb4efe32cdd663064b102c466d1cac57793dea8709e2",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
+    },
+    {
+      "source": "comune/tests/test_tool_avvisi_msys2.py",
+      "target": "tests/test_tool_avvisi_msys2.py",
+      "sha256": "9fd01ce1d3f636fb6b9ffb0679d0812848620c09a0cb01850947367bafe86881",
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_tool_compile_po.py",
       "target": "tests/test_tool_compile_po.py",
       "sha256": "e83e113ce393247342d5c1cb65ae35d379d952c010514cb04ed685acee31ad1e",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_tool_flatpak_repo_files.py",
       "target": "tests/test_tool_flatpak_repo_files.py",
       "sha256": "abd2066c87038489a318a2af78194ace99da0a1e44f1c674e025fee5cf4854f4",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_tool_make_ico.py",
       "target": "tests/test_tool_make_ico.py",
       "sha256": "80b65868e9d560cb48ac749f7a033bafff7dabeafa431328f8f8965c42a6f048",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_tool_make_icons.py",
       "target": "tests/test_tool_make_icons.py",
       "sha256": "52553bd1ee4a7ad9d3f38aae959cabbd8f1477bf7de761557b7589d3325e9f5f",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_tool_release_notes.py",
       "target": "tests/test_tool_release_notes.py",
       "sha256": "68d2d910eee0ce6fc508f9b5f0652cc5ad837935e4726becb60ac9807fc7845e",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_tool_run_tests.py",
       "target": "tests/test_tool_run_tests.py",
       "sha256": "a3736ff6b2081252f36b7f1a639d448065d1e9fe864301c4cadfcaef003f6595",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_updates.py",
       "target": "tests/test_updates.py",
       "sha256": "faa9e411ecadd8b5f433d2edd67f16c316f59c6a008fbca1a7e055a03a148288",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_userfolders.py",
       "target": "tests/test_userfolders.py",
       "sha256": "4cd4a4e686dbec62e425bd20f49f57ff8942a903f9c06087e72b9d9f1bd7ff45",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_win32.py",
       "target": "tests/test_win32.py",
       "sha256": "d7d112b90d7e5c79d1fd8c9cc345482aeb7f0e38ad95c79ff0af37b001c36394",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tests/test_wintoast.py",
       "target": "tests/test_wintoast.py",
       "sha256": "c3f7a337537f1f9a20f5ba6a492f2e18ed56179158afc52d1f3fc95560700631",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
+    },
+    {
+      "source": "comune/tools/avvisi_msys2.py",
+      "target": "tools/avvisi_msys2.py",
+      "sha256": "306f9ffd6d00d0be7bca608325d3b60502c4b4fd4c183726c2082d415f199176",
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tools/compile_po.py",
       "target": "tools/compile_po.py",
       "sha256": "e19f9865e13abc86bc3ba6c0e989fed4a3144e19fecfb7d4641f32ffaa0dc4c4",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tools/flatpak_repo_files.py",
       "target": "tools/flatpak_repo_files.py",
       "sha256": "d9f499c15d0455787661582042cdf8b60bcd814c6840c6b9c10cd6dfa4c0ac96",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tools/make_ico.py",
       "target": "tools/make_ico.py",
       "sha256": "0cf55f9bf0dcfcf2fbedc8d0d72cbfb2f5805be405b8485e8629157d774c9c9b",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tools/make_icons.py",
       "target": "tools/make_icons.py",
       "sha256": "baf6a24ad28d6ea37f22e19ebac98d94636d35354c2d42f6e2336be23e3acc4a",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
+    },
+    {
+      "source": "comune/tools/msys2_sources.py",
+      "target": "tools/msys2_sources.py",
+      "sha256": "999f3c6b589dd618616819476ce27dfd4d1faa09d71a6a8bad067cc792292f7c",
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tools/release_notes.py",
       "target": "tools/release_notes.py",
       "sha256": "a519bc43a64e793f3accb1eff0cd795ef9fca0488022c1fedd19c0c4d003ccf8",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tools/ruff.toml",
       "target": "tools/ruff.toml",
       "sha256": "fba65352bf9b0556e43b782e36848d3b2b14044876e68448474c44dc8f431e98",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     },
     {
       "source": "comune/tools/run_tests.py",
       "target": "tools/run_tests.py",
       "sha256": "2ad5fea5a45e634057e42ffbb919d51dbc6e8029bf90cfbf1697ff55ef6a3401",
-      "baseline_version": "0d18c9daa02e0f5436a0e49258ab81cd86fcb71a"
+      "baseline_version": "d0fc1fae98581d5bb755d2d135bc26c77b67f0f6"
     }
   ]
 }

@@ -19,6 +19,10 @@ from scriba.core import recording
 from scriba.i18n import _
 
 
+# A microphone and three outputs can start between two finishing checks.
+CAPTURE_RESERVE_TRACKS = 4
+
+
 @dataclass(eq=False)
 class Work:
     key: Hashable
@@ -42,6 +46,7 @@ class MeetingWork:
         self.waiting: list[Work] = []
         self.active: Work | None = None
         self.recorder = None
+        self.planned_tracks = 0
         self.capture_reserve: tuple[Path, int] | None = None
         self.capture_changing = False
 
@@ -134,15 +139,15 @@ class MeetingWork:
         self.capture_changing = False
 
     def check_space(self, folder, required):
-        free = shutil.disk_usage(folder).free - required
+        free = shutil.disk_usage(folder).free
         reserve = self.capture_reserve
+        tracks = self.planned_tracks if reserve is None else 0
         capture_disk = Path(nearest_folder(str(reserve[0] / ".scriba-space-check"))) if reserve is not None else None
         if capture_disk is not None and folder.stat().st_dev == capture_disk.stat().st_dev:
-            enough = recording.may_start(free, reserve[1])
-        else:
-            enough = free >= 0
-        if not enough:
-            raise Failure(_("There is not enough room to finish this recording."), str(folder))
+            tracks = reserve[1]
+        required += recording.capture_bytes(max(CAPTURE_RESERVE_TRACKS, tracks))
+        if free < required:
+            raise audio.InsufficientSpace(audio.space_message(folder, required, free), str(folder))
 
     def finish_recording(self, backend, journal, folder, stem, elapsed, roles, done, *, takes=None):
         estimate = finishing.Estimate(getattr(backend, "speeds_file", None), elapsed, len(roles), roles.count("me"))
@@ -152,23 +157,17 @@ class MeetingWork:
         cancel = threading.Event()
         key = ("finish", journal.meeting_id if journal is not None else folder)
 
-        def phase(step):
-            estimate.step(step)
-            # Allow for four full-size buffers at the recorder's PCM rate,
-            # including the intermediates used for echo removal and the mix.
-            if step in (audio.JOINING, audio.TRIMMING, audio.CLEANING, audio.MIXING):
-                location = journal.folder if journal is not None else folder
-                self.check_space(location, int(elapsed * max(1, len(roles)) * 48000 * 4 * 4))
-
         def run():
             if journal is not None:
                 journal.resumable = True
             with ffmpeg.background_recording_threads():
                 if takes is None:
-                    finished = backend.recover(journal, cancel, phase, fraction=estimate.report, offer_cut=True)
+                    finished = backend.recover(journal, cancel, estimate.step, fraction=estimate.report, offer_cut=True,
+                                               check_space=self.check_space)
                 else:
-                    finished = backend.finish(takes, folder, stem, cancel, phase, elapsed=elapsed,
-                                              fraction=estimate.report, journal=journal, offer_cut=True)
+                    finished = backend.finish(takes, folder, stem, cancel, estimate.step, elapsed=elapsed,
+                                              fraction=estimate.report, journal=journal, offer_cut=True,
+                                              check_space=self.check_space)
             if not cancel.is_set() and not finished.pending:
                 estimate.complete()
             return finished

@@ -112,13 +112,16 @@ class Backend:
         self.monitors.append(monitor)
         return monitor
 
+    def free_space(self, folder):
+        return 10**12
+
     def recorder(self, plan, folder, stem):
         recorder = Recorder(self, folder, stem)
         self.recorders.append(recorder)
         return recorder
 
     def finish(self, takes, folder, stem, cancelled=None, progress=None, *, elapsed=0.0, mix_progress=None,
-               fraction=None, journal=None, offer_cut=False):
+               fraction=None, journal=None, offer_cut=False, check_space=None):
         self.finishes += 1
         if progress is not None:
             progress(recording.JOINING)
@@ -201,6 +204,16 @@ class RecordLifecycleTest(unittest.TestCase):
         self.assertEqual(self.page.teams_row.get_subtitle(), "8 people seen · no one recognised for 5 min")
         self.page._show_status(replace(status, teams_without_border=0))
         self.assertEqual(self.page.teams_row.get_subtitle(), "8 people seen")
+
+    def test_teams_row_says_a_window_not_read_and_a_call_not_recognised(self):
+        from scriba.gui.record import event_words
+        status = recording.Status("recording", 300, (), {}, (), (), 1e9, teams_state="error")
+        self.page._show_status(status)
+        self.assertIn("cannot be read", self.page.teams_row.get_subtitle())
+        self.page._show_status(replace(status, teams_state=recording.CALL_UNRECOGNISED))
+        self.assertIn("does not recognise a call", self.page.teams_row.get_subtitle())
+        for kind in (recording.NO_MUTE_INDICATOR, recording.NO_CALL_WINDOW, recording.CALL_UNRECOGNISED):
+            self.assertIn(": ", event_words(recording.Event(0.0, kind)))        # a sentence, not the kind's word
 
     def test_visible_call_dialog_counts_down_and_shares_the_notification_answer(self):
         from scriba.core.callend import CallEnd
@@ -327,6 +340,61 @@ class RecordLifecycleTest(unittest.TestCase):
         self.assertEqual(len(self.backend.monitors), 1)
         self.assertEqual(self.opened, [])
 
+    def test_a_low_space_forecast_leaves_recording_enabled_and_does_not_hide_audio_alerts(self):
+        self.backend.free_space = lambda folder: 1_000_000_000
+        self.page.shown(True)
+        self.assertTrue(_setup.spin(lambda: "hour" in self.page.state_label.get_text()))
+        self.assertTrue(self.page.state_label.has_css_class("warning"))
+        self.assertFalse(self.page.state_label.has_css_class("dim-label"))
+        self.assertTrue(self.page.space_icon.get_visible())
+        self.assertTrue(self.page.record_button.get_sensitive())
+        warning = levels.Alert(levels.QUIET, "mic", -47)
+        event = recording.Event(1, recording.NO_MUTE_INDICATOR)
+        status = recording.Status("recording", 2, (), {}, (warning,), (event,), 500,
+                                  teams_state="error", space_warning="Finish in Meetings")
+        self.page._show_status(status)
+        self.assertIn("-47 dB", self.page.banner.get_title())
+        self.assertIn("Finish in Meetings", self.page.state_label.get_text())
+        self.assertTrue(self.page.space_icon.get_visible())
+        self.assertTrue(self.page.state_label.has_css_class("warning"))
+        self.assertIn("cannot be read", self.page.teams_row.get_subtitle())
+        self.assertIn("microphone indicator", self.messages[-1])
+
+    def test_an_unreachable_folder_is_reported_once_until_it_recovers(self):
+        self.backend.free_space = mock.Mock(side_effect=[OSError(), OSError(), 10**10, OSError()])
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            self.page.shown(True)
+            for attempt in range(1, 5):
+                self.page._next_forecast = 0
+                self.assertTrue(_setup.spin(
+                    lambda count=attempt: self.backend.free_space.call_count >= count
+                    and 0 < self.page._next_forecast < float("inf")))
+        self.assertEqual(stderr.getvalue().count("checking recording space"), 2)
+
+    def test_space_warning_is_shown_once_with_the_details_in_meetings(self):
+        message = recording.space_message(self.folder, 1_500_000_000, 100_000_000)
+        error = recording.InsufficientSpace(message)
+        self.window.toast = mock.Mock()
+        self.window.meetings = mock.Mock()
+        journal = mock.Mock()
+        self.page._finish_failed(journal, self.folder, error)
+        self.window.meetings.failed.assert_called_once_with(journal, message)
+        self.window.toast.assert_called_once_with(mock.ANY, folder=self.folder)
+        brief = self.window.toast.call_args.args[0]
+        self.assertIn("Meetings", brief)
+        self.assertNotIn(str(self.folder), brief)
+        self.assertFalse(self.page.banner.get_revealed())
+        self.page.shown(True)
+        self.page._finish_failed(journal, self.folder, error)
+        self.assertTrue(self.page.banner.get_revealed())
+        self.assertEqual(self.page.banner.get_title(), brief)
+        self.window.toast.assert_called_once()
+        with mock.patch("scriba.gui.record.open_path") as opened:
+            self.page.banner.emit("button-clicked")
+            opened.assert_called_once_with(self.window, str(self.folder))
+        self.page._banner("Another warning")
+        self.assertFalse(self.page.banner.get_button_label())
+
     def test_finalization_failure_blocks_exit_and_keeps_original_tracks_without_success_callback(self):
         recorder = self.begin()
         self.app.closing = True
@@ -340,7 +408,9 @@ class RecordLifecycleTest(unittest.TestCase):
         self.assertFalse(self.app.closing)
         self.assertTrue(all(take.path.is_file() for take in recorder.takes))
         self.assertTrue(self.page.banner.get_revealed())
-        self.assertIn(str(recorder.folder), self.page.banner.get_title())
+        self.assertNotIn(str(recorder.folder), self.page.banner.get_title())
+        self.assertEqual(self.page.banner.get_button_label(), "Open Folder")
+        self.assertNotIn(self.page.banner.get_title(), self.messages)
         self.assertIn("finishing the recording: OSError", stderr.getvalue())
         self.assertNotIn("disk full", stderr.getvalue())
         self.assertEqual(len(self.backend.monitors), 1)
@@ -558,7 +628,7 @@ class RecordLifecycleTest(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.page.stop()
             self.complete()
-        self.assertIn("disk full", self.page.last_error)
+        self.assertEqual(self.page.last_error, "The recording could not be finished.")
 
     def test_notification_failure_cannot_strand_recording_finalization(self):
         self.app.background = SimpleNamespace(hidden=True, present=lambda: None)

@@ -432,6 +432,39 @@ class InventoryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "upstream notice hash mismatch"):
             finish.licences(self.internal, prefix=self.prefix, root=self.root, toc_dir=self.tocs)
 
+    def test_windows_stages_only_missing_notices_and_bundles_the_verified_files(self):
+        source = "lib/python3.14/site-packages/example.py"
+        package = self.package("python-example", [source])
+        self.pyz.append(("example", str(self.prefix / source), "PYMODULE"))
+        self.build_inventory()
+        self.write(self.root / "LICENSE", "GNU GPL version 3")
+        self.write(self.root / "COPYRIGHT", "Attribution")
+        relative = Path("LICENSES/upstream/python-example/versions")
+        (self.root / relative / "1.0-1").mkdir(parents=True)
+        output = self.root / "build/verified-notices"
+        stage = output / relative / "1.0-2"
+        with self.assertRaisesRegex(ValueError, "python tools/avvisi_msys2.py .*python-example:mingw-w64-python-example:1.0-2"):
+            finish.licences(self.internal, prefix=self.prefix, root=self.root, toc_dir=self.tocs)
+        with mock.patch.object(finish.avvisi_msys2, "prepare", side_effect=ValueError("SPDX changed")):
+            with self.assertRaisesRegex(ValueError, "SPDX changed"):
+                finish.licences(self.internal, prefix=self.prefix, root=self.root, toc_dir=self.tocs, generated=output)
+        self.assertFalse((self.internal / "licenses").exists())
+        self.write(stage / "COPYING", "Checked")
+        self.write(stage / "PROVENANCE.json", json.dumps({
+            "schema_version": 1, "package": package, "version": "1.0-2",
+            "files": [{"file": "COPYING", "sha256": hashlib.sha256(b"Checked").hexdigest()}]}))
+        with mock.patch.object(finish.avvisi_msys2, "prepare", return_value=stage) as prepare:
+            finish.licences(self.internal, prefix=self.prefix, root=self.root, toc_dir=self.tocs, generated=output)
+            prepare.assert_called_once_with(self.root, self.root / "build/msys2-cache", "python-example",
+                                            "mingw-w64-python-example", "1.0-2", output=output)
+        self.assertFalse((self.root / relative / "1.0-2").exists())
+        bundle = self.internal / "licenses/upstream/python-example/versions/1.0-2"
+        for name in ("COPYING", "PROVENANCE.json"):
+            self.assertEqual((bundle / name).read_bytes(), (stage / name).read_bytes())
+        stage.rename(self.root / relative / "1.0-2")
+        with mock.patch.object(finish.avvisi_msys2, "prepare", side_effect=AssertionError("unexpected network")):
+            finish.licences(self.internal, prefix=self.prefix, root=self.root, toc_dir=self.tocs, generated=output)
+
     def test_notices_for_multiple_verified_versions_select_only_the_exact_input(self):
         package = "mingw-w64-ucrt-x86_64-example"
         folder = self.root / "LICENSES/upstream/example"

@@ -298,6 +298,10 @@ class Plan:
     automatic_input: bool = True
     automatic_output: bool = True
 
+    @property
+    def track_count(self) -> int:
+        return int(self.input is not None) + len(self.outputs)
+
 
 def plan(devices: list[Device], input_on: bool = True, output_on: bool = True, input_id: str = "",
          output_id: str = "", peaks: Mapping[str, float] | None = None,

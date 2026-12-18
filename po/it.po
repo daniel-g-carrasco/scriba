@@ -1613,8 +1613,8 @@ msgid "{program} is using another microphone, {device}: Scriba goes on with the 
 msgstr "{program} usa un altro microfono, {device}: Scriba continua con quello che hai scelto tu."
 
 #: src/scriba/gui/record.py
-msgid "The recording could not be finished: {error}"
-msgstr "Non si riesce a completare la registrazione: {error}"
+msgid "The recording could not be finished."
+msgstr "Non è stato possibile completare la registrazione."
 
 #: src/scriba/gui/record.py
 msgid "its level shows once a program uses it: opening it would switch the headset to telephone quality"
@@ -1657,8 +1657,8 @@ msgstr "{n} tracce"
 #~ msgstr "Quello che è stato registrato finora resta: i file vengono chiusi per bene prima che la finestra si chiuda."
 
 #: src/scriba/gui/window.py
-msgid "Recorded in {path}: open it once the transcription in progress is done."
-msgstr "Registrato in {path}: aprilo quando la trascrizione in corso è finita."
+msgid "Recording saved."
+msgstr "Registrazione salvata."
 
 #: src/scriba/app/jobs.py
 #, python-brace-format
@@ -2065,8 +2065,8 @@ msgstr "Non è stato possibile selezionare il file o la cartella: {error}"
 msgid "Identifies speech segments in the recording (Silero)"
 msgstr "Riconosce i tratti di voce nella registrazione (Silero)"
 
-msgid "Check the recording files in {folder}."
-msgstr "Controlla i file della registrazione in {folder}."
+msgid "Recording saved. Free space to finish it in Meetings."
+msgstr "Registrazione salvata. Libera spazio per completarla da Riunioni."
 
 msgid "Waiting for the Graphics Card Test to Stop…"
 msgstr "Arresto della prova della scheda grafica…"
@@ -2299,6 +2299,18 @@ msgstr "Nessuna call Teams o Meet"
 #: src/scriba/gui/record.py
 msgid "Call picture unavailable: names are not read"
 msgstr "Immagine della call non disponibile: nomi non letti"
+
+#: src/scriba/gui/record.py
+msgid "Windows' microphone indicator cannot be read: your mute in the call is followed from the call's window alone."
+msgstr "L'indicatore del microfono di Windows non si riesce a leggere: il muto nella call viene seguito solo dalla finestra della call."
+
+#: src/scriba/gui/record.py
+msgid "The call's window cannot be read: names, the call's title and the mute shown there are not read."
+msgstr "La finestra della call non si riesce a leggere: nomi, titolo della call e muto mostrato lì non vengono letti."
+
+#: src/scriba/gui/record.py
+msgid "Teams is using the microphone but Scriba does not recognise a call in its window (Teams may have been updated): names and the mute shown there are not read."
+msgstr "Teams sta usando il microfono, ma Scriba non riconosce una call nella sua finestra (forse Teams è stato aggiornato): i nomi e il muto mostrato lì non vengono letti."
 
 #: src/scriba/gui/result.py
 #, python-brace-format
@@ -3112,8 +3124,14 @@ msgstr "Rimanda"
 msgid "Finishing will pause at a safe point."
 msgstr "La rifinitura si fermerà a un punto di ripresa."
 
-msgid "There is not enough room to finish this recording."
-msgstr "Spazio insufficiente per rifinire la registrazione."
+msgid "The recording is safe. Finishing needs {needed} on {disk}, with {free} free. Free up space, then finish the recording in Meetings."
+msgstr "La registrazione è salva. Per completarla servono {needed} su {disk}, dove sono liberi {free}. Libera spazio, poi completala da Riunioni."
+
+msgid "An hour of recording and finishing may need more space. You can still record."
+msgstr "Lo spazio potrebbe non bastare per registrare e rifinire un’ora di audio. Puoi comunque registrare."
+
+msgid "Recording can continue. You may need to free up space to finish it in Meetings."
+msgstr "La registrazione continua. Per completarla da Riunioni potrebbe essere necessario liberare spazio."
 
 msgid "Finish the recording before transcribing it."
 msgstr "Completa la registrazione prima di trascriverla."
@@ -3169,6 +3187,9 @@ msgstr "Impossibile decodificare l’audio."
 
 msgid "Review this request before resuming."
 msgstr "Controlla la richiesta prima di riprendere."
+
+msgid "Resume Transcription"
+msgstr "Riprendi trascrizione"
 
 msgid "Resume Transcription?"
 msgstr "Riprendere la trascrizione?"

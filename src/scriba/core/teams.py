@@ -21,6 +21,8 @@ BLUE_EXCESS = 50
 SIDE_SHARE = 0.60
 EDGE_CONTRAST = 0.20
 
+EXECUTABLE = "ms-teams"             # the program whose windows are read (core/devices.py, program_name)
+
 # UI Automation control type ids
 GROUP, IMAGE, MENU_ITEM = 50026, 50006, 50011
 
@@ -286,6 +288,43 @@ def window(elements: Iterable[Element]) -> Window:
     tiles = tuple((person, element.rect) for element in labelled
                   if (person := tile_name(element.name, roster)) is not None)
     return Window(in_call, mute, tiles, roster)
+
+
+UNRECOGNISED_AFTER = 60             # seconds
+
+
+class Unrecognised:
+    """A call Teams is in and its window does not show: Teams holds a
+    microphone while its windows are read and none has the call's controls
+    (IDS), for UNRECOGNISED_AFTER seconds in a row with the computer's
+    sound heard in them, in a recording that never read a call there. That
+    is how a Teams whose controls changed their ids looks from here (an
+    update): "no call", with no error at all. A ringing call or the device
+    test hold the microphone for less, the screen before joining plays
+    nothing (not measured: the sound is asked for that); a call read once
+    proves the ids, and what follows is Teams keeping the microphone after
+    it. `found` while it lasts."""
+
+    def __init__(self) -> None:
+        self.known = False          # a call was read in the window: its controls are the known ones
+        self.found = False
+        self._since: float | None = None
+        self._told = False
+
+    def look(self, at: float, state: str, in_call: bool, microphone: bool, sound: float | None) -> bool:
+        """`state` and `in_call` of the window's last reading (app/teams.py),
+        `microphone`: Teams has one open now, `sound`: when the computer's
+        sound was last heard. True once in a recording, the moment it is
+        found."""
+        self.known = self.known or in_call
+        if self.known or state != "no-meeting" or not microphone:
+            self._since, self.found = None, False
+            return False
+        if self._since is None:
+            self._since = at
+        self.found = at - self._since >= UNRECOGNISED_AFTER and sound is not None and sound >= self._since
+        first, self._told = self.found and not self._told, self._told or self.found
+        return first
 
 
 @dataclass(frozen=True)

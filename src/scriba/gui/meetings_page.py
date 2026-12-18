@@ -253,7 +253,7 @@ class MeetingsPage(Adw.Bin):
                 "transcript": _("Open Transcript"),
             }[action]
             if action == "retry_transcription" and item.transcription.confirmation:
-                text = _("Resume Transcription?")
+                text = _("Resume Transcription")
             if action in ("recover", "choose") and journal.path in self._errors:
                 text = _("Retry")
             button = Gtk.Button(label=text, valign=Gtk.Align.CENTER)

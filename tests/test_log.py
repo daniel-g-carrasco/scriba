@@ -41,6 +41,26 @@ class StderrOnly(LoggingTestCase):
         self.assertEqual(lines[0], "my-app: somewhere: ValueError")
         self.assertEqual(len(lines), 1)
 
+    def test_only_the_fixed_operation_and_integer_error_codes_are_added(self):
+        log.setup("my-app")
+        error = OSError(13, "private message", "private.file")
+        error.winerror = 5
+        error.operation = "CreatePropertyCondition"
+        error.hresult = -2147467259
+        with contextlib.redirect_stderr(io.StringIO()) as trace:
+            log.complain("opening", error)
+        self.assertEqual(trace.getvalue().strip(),
+                         "my-app: opening: PermissionError [CreatePropertyCondition, errno 13, winerror 5, hresult 0x80004005]")
+
+    def test_untrusted_fields_cannot_inject_text_or_paths(self):
+        log.setup("my-app")
+        for value in ("A Name", "/private/file", "file.txt", "a\nb", True, object()):
+            error = ValueError("private message")
+            error.operation = error.hresult = error.errno = error.winerror = value
+            with contextlib.redirect_stderr(io.StringIO()) as trace:
+                log.complain("reading", error)
+            self.assertEqual(trace.getvalue(), "my-app: reading: ValueError\n")
+
     def test_without_a_file_nothing_is_written_on_the_disk(self):
         with tempfile.TemporaryDirectory() as tmp:
             here = os.getcwd()

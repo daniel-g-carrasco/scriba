@@ -55,9 +55,9 @@ parent does.
 
 import atexit
 import os
-import stat
 import re
 import shutil
+import stat
 import sys
 import tempfile
 from pathlib import Path

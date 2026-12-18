@@ -86,8 +86,12 @@ def seconds_left(free: int, tracks: int) -> float:
     return max(free - MARGIN, 0) / (BYTES_PER_SECOND * tracks)
 
 
+def capture_bytes(tracks, minutes=START_MINUTES):
+    return BYTES_PER_SECOND * tracks * minutes * 60
+
+
 def may_start(free: int, tracks: int) -> bool:
-    return seconds_left(free, tracks) >= START_MINUTES * 60
+    return tracks <= 0 or free >= MARGIN + capture_bytes(tracks)
 
 
 def room(free: int, tracks: int) -> str:

@@ -36,6 +36,7 @@ be left out, and any original that had to be shortened is kept.
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import tempfile
@@ -49,7 +50,8 @@ from typing import TYPE_CHECKING
 
 from scriba.core.trim_range import valid_interval
 from scriba.app.log import complain
-from scriba.app.engines import ffmpeg
+from scriba.app.engines import audio, ffmpeg
+from scriba.core import recording as capture
 from scriba.app.task import Cancelled, Failure, check
 from scriba.core import callmute, devices, levels, loudness, spans
 from scriba.core.recording import clip_interval
@@ -65,7 +67,7 @@ DURATION_SLACK = 0.2        # seconds a track of the joined file may differ from
 CAPTURE_CLOCK_SLACK = 2.0    # allow for final buffers and the independent recorder clock
 Fraction = Callable[[float], None]
 MixProgress = Callable[[int, int, float, float], None]
-MIX_BITRATE = "96k"         # AAC for speech, two voices and a room: plenty
+MIX_KBPS = 96         # AAC for speech, two voices and a room: plenty
 # the limiter's ceiling on the mix, linear as alimiter takes it: -1.5 dBFS
 # of sample peak, so that the true peak stays under -1 dBTP after AAC
 # (measured on the tests' tones: -1.4 dBTP)
@@ -135,6 +137,10 @@ GONE, SWITCHED, ADDED, DISK_LOW, DISK_FULL, FAILED = "gone", "switched", "added"
 # only said (a microphone chosen by hand); the event's detail is the program
 FOLLOWED, CALL_ELSEWHERE = "followed", "call-elsewhere"
 OFF, ON = "off", "on"       # Scriba's switch for a side; the event's detail is the role ("me", "others")
+# what of the call is not followed, said when it is known: Windows' indicator
+# or the call's window did not open (app/callmute.py, app/teams.py), or Teams
+# is in a call its window does not show (core/teams.py, Unrecognised)
+NO_MUTE_INDICATOR, NO_CALL_WINDOW, CALL_UNRECOGNISED = "no-mute-indicator", "no-call-window", "call-unrecognised"
 
 
 @dataclass(frozen=True)
@@ -158,13 +164,87 @@ class Status:
     error: str = ""
     off: frozenset = frozenset()    # the roles switched off in Scriba now ("me", "others")
     call_muted: bool = False        # the user is muted in the call now (Windows' indicator, when followed)
-    teams_state: str = ""
+    teams_state: str = ""           # the call's window (app/teams.py, Reading), "error", or CALL_UNRECOGNISED
     teams_people: int = 0
     call_ended: float | None = None
     call_prompt: bool = False
     output_silent_since: float | None = None
     call_remaining: float | None = None
     teams_without_border: int = 0
+    space_warning: str = ""
+
+
+class InsufficientSpace(Failure):
+    """The saved tracks can be finished from Meetings after freeing space."""
+
+
+def finish_bytes(seconds, microphones, outputs, masked=0, *, copies=0, mixing=False, forecast=False):
+    """Additional peak, including the system reserve. Inputs already on disk are free of charge."""
+    duration = max(0, seconds) + CAPTURE_CLOCK_SLACK
+    # AAC can overshoot its target. Allow twice the nominal payload including the M4A index.
+    mix = duration * MIX_KBPS * 1000 / 8 * 2
+    mono = duration * audio.RATE * 2
+    # Duplicate detection keeps its output WAVs and compares a stereo pair.
+    comparisons = outputs if outputs > 1 else 0
+    peak = comparisons + 2 if comparisons else 0
+    retained = comparisons + masked
+    if microphones and outputs:
+        retained += outputs + microphones
+        # Before capture ends keep the full allowance for every mic. With closed
+        # tracks only earlier mics can already have both masked and final WAVs.
+        previous = microphones if forecast else microphones - 1
+        ready = comparisons + outputs + previous + min(previous, masked)
+        # One raw OR masked mic, stereo pair, stereo clip, cleaned and spliced
+        # mono. The output prefix and the current splice cover disjoint frames.
+        peak = max(peak, ready + 1 + 2 + 2 + 1 + 1)
+    elif masked:
+        peak = max(peak, retained + 1)
+    scratch = mix if mixing else max(peak * mono, retained * mono + mix)
+    # Container overhead, metadata, short warm-up and rounding, plus the OS reserve.
+    return capture.MARGIN + int((copies + scratch) * 1.10)
+
+
+def audible_tracks(takes):
+    return [t for t in takes if t.role == "me" or levels.kept(t.loudest)]
+
+
+def required_space(takes, seconds, **options):
+    microphones = [t for t in takes if t.role == "me"]
+    return finish_bytes(seconds, len(microphones), len(takes) - len(microphones),
+                        sum(bool(t.muted) for t in microphones), **options)
+
+
+def space_message(folder, required, free):
+    from scriba.app.models import megabytes
+    location = folder.resolve()
+    return _("The recording is safe. Finishing needs {needed} on {disk}, with {free} free. "
+             "Free up space, then finish the recording in Meetings.").format(
+                 needed=megabytes(((required + 999999) // 1000000) * 1000000),
+                 free=megabytes(free // 1000000 * 1000000), disk=location.drive or location)
+
+
+def start_warning(free, tracks):
+    if not capture.may_start(free, tracks):
+        return _("There is not enough room on the disk for ten minutes of recording.")
+    return ""
+
+
+def finish_warning(free, microphones, outputs, *, seconds=0, recorded=0, active=None):
+    """Forecast one hour before starting, then ten minutes ahead at the capture ceiling."""
+    idle = active is None
+    if active is None:
+        active = microphones + outputs
+        if warning := start_warning(free, active):
+            return warning
+    minutes = 60 if idle else capture.START_MINUTES
+    ahead = minutes * 60
+    extra = capture.capture_bytes(active, minutes)
+    need = finish_bytes(seconds + ahead, microphones, outputs, microphones, copies=recorded + extra, forecast=True)
+    if free - extra < need:
+        if idle:
+            return _("An hour of recording and finishing may need more space. You can still record.")
+        return _("Recording can continue. You may need to free up space to finish it in Meetings.")
+    return ""
 
 
 def file_words() -> dict[str, str]:
@@ -242,7 +322,7 @@ def mix_arguments(ffmpeg_path: str, takes: list[Take], measures: list[loudness.L
     else:
         chains.append(f"{joined}alimiter=limit={LIMIT}:level=false[mix]")
     return argv + ["-filter_complex", ";".join(chains), "-map", "[mix]", "-ac", "1", "-c:a", "aac",
-                   "-aac_coder", "fast", "-b:a", MIX_BITRATE, "-movflags", "+faststart+use_metadata_tags",
+                   "-aac_coder", "fast", "-b:a", f"{MIX_KBPS}k", "-movflags", "+faststart+use_metadata_tags",
                    "-metadata", f"{ffmpeg.MUTE_APPLIED_TAG}=1", "-f", "ipod", "-y", dest]
 
 
@@ -273,7 +353,8 @@ def spilled_arguments(argv: list[str], folder: Path) -> list[str]:
 
 
 def _run(argv: list[str], what: str, cancelled: threading.Event | None, *, on_stdout=None) -> None:
-    with tempfile.TemporaryDirectory(prefix="scriba-metadata-") as work:
+    # The last argument is the output. Keep even spilled tags on the checked volume.
+    with tempfile.TemporaryDirectory(prefix=".scriba-metadata-", dir=Path(argv[-1]).parent) as work:
         try:
             done = ffmpeg.run(spilled_arguments(argv, Path(work)), cancelled=cancelled, on_stdout=on_stdout)
         except OSError as e:
@@ -469,6 +550,8 @@ def without_echo(takes: list[Take], work: Path, streams: list[int] | None = None
                 out[n] = replace(take, path=masked)
                 if used is not None:
                     used[n] = 0
+                # The masked WAV is now the sole input, including on echo failure.
+                mic.unlink(missing_ok=True)
             if not outputs:
                 continue
             if not references:
@@ -585,9 +668,16 @@ def listening_mix(source: Path, cancelled: threading.Event | None = None) -> Pat
     return _mix_from_source(source, tracks, source.parent, f"{source.stem}_{_('together')}", 0, cancelled)
 
 
+WORK_PREFIX = ".scriba-work-"
+
+
+def _workspace(folder):
+    return Path(tempfile.mkdtemp(prefix=WORK_PREFIX, dir=folder))
+
+
 def _mix_from_source(source, tracks, folder, stem, balance, cancelled):
     loudness.balance_gain("me", balance)
-    work = Path(tempfile.mkdtemp(prefix="scriba-echo-"))
+    work = _workspace(folder)
     try:
         tmp = files.temporary_name(folder, ".m4a")
         try:
@@ -712,7 +802,7 @@ def muted_notes(takes: list[Take]) -> list[str]:
     ]
 
 
-def _bounded_tracks(takes: list[Take], work: Path, elapsed: float, cancelled, notes: list[str]) -> list[Take]:
+def _bounded_tracks(takes: list[Take], work: Path, elapsed: float, cancelled, notes: list[str], reserve) -> list[Take]:
     """Keep an overlong source and use a bounded, lossless copy for both outputs."""
     if elapsed <= 0:
         return takes
@@ -722,6 +812,7 @@ def _bounded_tracks(takes: list[Take], work: Path, elapsed: float, cancelled, no
         # header: only decoding it says how long it is
         duration = ffmpeg.probe(take.path, cancelled).duration or _length(take.path, cancelled)
         if duration > elapsed + CAPTURE_CLOCK_SLACK:
+            reserve(take.path.stat().st_size)
             dest = work / f"bounded-{n}.mka"
             _run([str(ffmpeg.need("ffmpeg")), "-nostdin", "-loglevel", "error", "-i", str(take.path),
                   "-map", "0:a:0", "-t", f"{elapsed:.6f}", "-c", "copy", "-f", "matroska", str(dest)],
@@ -745,14 +836,14 @@ def _on_joined_timeline(takes, joined, excerpt, cancelled):
 def finish(takes: list[Take], folder: Path, stem: str, cancelled: threading.Event | None = None,
            progress: Callable[[str], None] | None = None, *, elapsed: float = 0.0,
            mix_progress: MixProgress | None = None, fraction: Fraction | None = None,
-           journal=None, previous=None, joined: Path | None = None, offer_cut=False) -> Finished:
+           journal=None, previous=None, joined: Path | None = None, offer_cut=False, check_space=None) -> Finished:
     """The recording made whole (see the module's docstring). Never raises
     for a failure to join or mix: the note says why. Cancellation before
     joining keeps the separate tracks and cancellation after joining
     keeps the MKA without the listening copy. `progress` is
     told each step of FINISHING as it begins (from this thread)."""
     said = progress or (lambda _step: None)
-    kept = [t for t in takes if t.role == "me" or levels.kept(t.loudest)]
+    kept = audible_tracks(takes)
     dropped = [t for t in takes if t not in kept]
     notes: list[str] = []
     if not kept:
@@ -774,8 +865,6 @@ def finish(takes: list[Take], folder: Path, stem: str, cancelled: threading.Even
         # even if more arrive after the join has read to the end.
         retained.update(take.path for take in takes)
         notes.append(_("An audio device did not close in time. The available audio was saved."))
-    work = Path(tempfile.mkdtemp(prefix=".scriba-work-" if journal else "scriba-echo-",
-                                 dir=folder if journal else None))
     keep_work = False
     selecting = previous.get("phase") in ("finishing:waiting", "finishing:trimming")
     bounded = None
@@ -783,10 +872,26 @@ def finish(takes: list[Take], folder: Path, stem: str, cancelled: threading.Even
     streams = None
     working = kept
     old_work = {take.path.parent for take in prepared if take.path.parent != folder.resolve()}
+
+    def reserve(extra=0, *, mixing=False):
+        if check_space is None:
+            return
+        seconds = excerpt[1] - excerpt[0] if excerpt else elapsed
+        if joined is None:
+            extra += sum(t.path.stat().st_size for t in kept)
+        check_space(folder, required_space(kept, seconds, copies=extra, mixing=mixing))
+
+    try:
+        work = _workspace(folder)
+    except OSError as error:
+        if error.errno == errno.ENOSPC:
+            reserve()
+        raise
     try:
         check(cancelled)
         if joined is None:
             said(JOINING)
+            reserve()
             if journal is not None:
                 journal.save("finishing:joining", takes, elapsed, cut=cut, join_id=join_id, call_range=call_range)
         if reuse_mix and prepared and all(take.path.is_file() for take in prepared):
@@ -798,10 +903,12 @@ def finish(takes: list[Take], folder: Path, stem: str, cancelled: threading.Even
             try:
                 check(cancelled)
                 if joined is None:
-                    bounded = _bounded_tracks(kept, work, elapsed, cancelled, notes)
+                    bounded = _bounded_tracks(kept, work, elapsed, cancelled, notes, reserve)
                     retained.update(t.path for t, b in zip(kept, bounded, strict=True) if t.path != b.path)
                     joined = join(bounded, folder, stem, cancelled, elapsed=elapsed,
                                   fraction=fraction, cut=cut, join_id=join_id, call_range=call_range)
+            except InsufficientSpace:
+                raise
             except Failure as e:
                 if joined is not None:
                     raise
@@ -811,7 +918,7 @@ def finish(takes: list[Take], folder: Path, stem: str, cancelled: threading.Even
             if journal is not None and (offer_cut or call_range or excerpt or journal.proposal or journal.legacy_choice):
                 selecting = True
                 joined, excerpt, proposal = journal.keep_excerpt(
-                    joined, takes, elapsed, previous, offer_cut, said, cancelled,
+                    joined, takes, elapsed, previous, offer_cut, said, cancelled, check_space=check_space,
                     retained=retained, cut=cut, call_range=call_range)
                 if proposal is not None:
                     return Finished(joined, None, kept, dropped, notes, pending=True, proposal=proposal)
@@ -820,13 +927,14 @@ def finish(takes: list[Take], folder: Path, stem: str, cancelled: threading.Even
                 working = bounded = _on_joined_timeline(kept, joined, excerpt, cancelled)
                 streams = list(range(len(bounded)))
             elif bounded is None:
-                bounded = _bounded_tracks(kept, work, elapsed, cancelled, notes)
+                bounded = _bounded_tracks(kept, work, elapsed, cancelled, notes, reserve)
             if journal is not None:
                 journal.save("finishing:excerpt" if excerpt else "finishing:cleaning", takes, elapsed, joined=joined,
                              retained=retained, cut=cut, excerpt=excerpt)
             check(cancelled)
             if hears_and_plays(bounded) or any(t.muted for t in bounded) or sum(t.role == "others" for t in bounded) > 1:
                 said(CLEANING)
+                reserve()
             heard, same_notes = one_of_each(bounded, work, cancelled, streams=streams)
             if streams is not None:
                 indexes = {take.key: index for take, index in zip(bounded, streams, strict=True)}
@@ -837,11 +945,12 @@ def finish(takes: list[Take], folder: Path, stem: str, cancelled: threading.Even
                                                        elapsed=excerpt[1] - excerpt[0] if excerpt else elapsed,
                                                        fraction=fraction)
                 notes += cleaned
+        said(MIXING)
+        reserve(mixing=True)
         if journal is not None:
             journal.save("finishing:mixing", takes, elapsed, joined=joined, mix_takes=heard, retained=retained,
                          cut=cut, excerpt=excerpt, mix_streams=streams)
             keep_work = True
-        said(MIXING)
         try:
             def mixing(n, total, reached, duration):
                 if mix_progress is not None:
@@ -875,7 +984,7 @@ def finish(takes: list[Take], folder: Path, stem: str, cancelled: threading.Even
     finally:
         if not keep_work:
             for scratch in {work, *old_work}:
-                if scratch == work or scratch.parent == folder.resolve() and scratch.name.startswith(".scriba-work-"):
+                if scratch == work or scratch.parent == folder.resolve() and scratch.name.startswith(WORK_PREFIX):
                     shutil.rmtree(scratch, ignore_errors=True)
     for take in dropped:
         notes.append(_("{device}: silent from start to end, not kept.").format(device=take.device))

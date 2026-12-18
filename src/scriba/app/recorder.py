@@ -79,15 +79,15 @@ from dataclasses import replace
 from pathlib import Path
 
 from scriba import WINDOWS
-from scriba.app import meeting_folders, recovery
+from scriba.app import meeting_folders, recording, recovery
 from scriba.core import callend, callmute, devices as dev, echo, levels, naming, recording as rec, spans, teams
 from scriba.data import files
 from scriba.i18n import _
 
 from .gstreamer import Gst, init
-from .log import complain
-from .recording import (ADDED, CALL_ELSEWHERE, DISK_FULL, DISK_LOW, FAILED, FOLLOWED, GONE, OFF, ON,
-                        SWITCHED, Event, Meters, Status, Take, file_words)
+from .log import complain, note
+from .recording import (ADDED, CALL_ELSEWHERE, CALL_UNRECOGNISED, DISK_FULL, DISK_LOW, FAILED, FOLLOWED, GONE,
+                        NO_CALL_WINDOW, NO_MUTE_INDICATOR, OFF, ON, SWITCHED, Event, Meters, Status, Take, file_words)
 from .task import Failure
 
 SOURCE = "wasapi2src" if WINDOWS else "pulsesrc"
@@ -396,6 +396,7 @@ class Recorder:
         self._eos = threading.Event()
         self._quit = threading.Event()
         self._left = math.inf
+        self._space_warning = ""
         self._counts = {"me": 0, "others": 0}
         self._off: set[str] = set()             # the roles switched off in Scriba while recording
         self._follow = dev.Follow()             # the microphone a call program opens (_follow_the_call)
@@ -418,6 +419,8 @@ class Recorder:
         self._named = spans.Builder()
         self._meeting_title = ""
         self._teams_state, self._teams_people = "", 0
+        self._teams_in_call = False             # the call's window showed a call at the last reading
+        self._unrecognised = teams.Unrecognised()
         self._teams_remotes: dict[str, str] = {}
         self._teams_names: dict[str, str] = {}  # every person read in the call, the user too: for the title
         self._teams_summary = teams.ReadingSummary()
@@ -472,10 +475,9 @@ class Recorder:
         init()
         count = (1 if self.plan.input else 0) + len(self.plan.outputs)
         free = shutil.disk_usage(self.folder).free
-        if not rec.may_start(free, count):
+        if warning := recording.start_warning(free, count):
             self._unmake_folder()
-            raise Failure(_("There is not enough room on the disk for ten minutes of recording."),
-                          f"{free} bytes free in {self.folder}")
+            raise Failure(warning, f"{free} bytes free in {self.folder}")
         self._pipeline = Gst.Pipeline.new("scriba-recorder")
         # Every device follows a clock that survives another source stopping.
         # A device's audio clock also starts late by its own capture latency:
@@ -507,7 +509,7 @@ class Recorder:
             raise
         self._began = time.monotonic()
         self._state = "recording"
-        self._left = rec.seconds_left(free, count)
+        self._update_room(free, tuple(self._takes.values()))
         with self._lock:
             self._save_locked()
         watches = [(self._read_bus, "scriba-recorder-bus"), (self._watch_devices, "scriba-recorder-watch")]
@@ -644,7 +646,9 @@ class Recorder:
     def _watch_call(self) -> None:
         try:
             from . import callmute as indicator
-            indicator.follow(self.call_state, self._quit, indicator.EVERY_S, self.call_indicator or indicator.Indicator)
+            if not indicator.follow(self.call_state, self._quit, indicator.EVERY_S,
+                                    self.call_indicator or indicator.Indicator):
+                self._say(NO_MUTE_INDICATOR)
         except Exception as e:      # the thread's border: said, and the recording goes on
             complain("following the call's mute", e)
 
@@ -744,7 +748,8 @@ class Recorder:
         with self._lock:
             if self._state not in ("recording", "paused"):
                 return
-            self._teams_state = reading.state
+            self._teams_state = "error" if reading.error else reading.state
+            self._teams_in_call = reading.in_call
             collect = self.teams_names and self._state == "recording" and (
                 epoch is None or epoch == self._call_epoch)
             if collect:
@@ -757,13 +762,13 @@ class Recorder:
                     self._meeting_title = reading.title
             at = self.elapsed()
             if collect:
-                state = "error" if reading.error else "no-meeting" if reading.state == "ended" else reading.state
+                state = "no-meeting" if reading.state == "ended" else self._teams_state
                 tiles = reading.people if reading.tiles is None else reading.tiles
                 self._teams_summary.observe(at, state, tiles, bool(reading.active), reading.capture_source,
                                             reading.covered, reading.border_sides, reading.border_bands)
             else:
                 self._teams_summary.interrupt()
-            if reading.meeting or reading.state in ("ready", "minimized", "present"):
+            if reading.in_call:
                 self._call_browser = reading.browser or ""
                 self._call_source = naming.MEET if reading.browser else naming.TEAMS
             seen = "present" if getattr(reading, "meeting", False) else reading.state
@@ -778,7 +783,7 @@ class Recorder:
                 self._named.read(at, reading.active)
             else:
                 self._named.unavailable(at)
-            if reading.browser and (reading.meeting or reading.state in ("ready", "minimized", "present")):
+            if reading.browser and reading.in_call:
                 self._call_browsers.add(reading.browser)
             # the window's mute as it shows it; when it shows no call (another
             # tab, Teams minimised, a reading missed) its last word stands until
@@ -806,7 +811,8 @@ class Recorder:
         from scriba.app import teams
         try:
             opener = self.teams_reader or (lambda: teams.Reader(names=self.teams_names))
-            teams.follow(self.teams_reading, self._quit, opener=opener, identity=self._identity_epoch)
+            if not teams.follow(self.teams_reading, self._quit, opener=opener, identity=self._identity_epoch):
+                self._say(NO_CALL_WINDOW)
         except Exception as error:  # worker boundary: recording continues, failure is visible
             complain("following Teams names", error)
             self.teams_reading(teams.Reading("unavailable", error=True))
@@ -846,10 +852,11 @@ class Recorder:
                 if self._state == "recording" else ()
             return Status(self._state, elapsed, tuple(replace(t) for t in self._takes.values()),
                           dict(self._now), alerts, tuple(self._events), self._left, self._error,
-                          frozenset(self._off), self._call_muted, self._teams_state if self.teams_names else "",
+                          frozenset(self._off), self._call_muted, self._teams_shown() if self.teams_names else "",
                           self._teams_people, self._call_end.ended, self._call_end.prompt,
                           self._output_silence(elapsed) if self._last_output_sound is not None else None,
-                          self._call_end.remaining(elapsed, self.call_stop_minutes), self._teams_summary.without_border)
+                          self._call_end.remaining(elapsed, self.call_stop_minutes), self._teams_summary.without_border,
+                          self._space_warning)
 
     # -- the threads -------------------------------------------------------------------
 
@@ -912,18 +919,32 @@ class Recorder:
         except Exception as e:      # the thread's border: said, and the recording goes on unwatched
             complain("watching the devices", e)
 
+    def _update_room(self, free, takes):
+        active = sum(t.ended is None for t in takes)
+        self._left = rec.seconds_left(free, active)
+        microphones = sum(t.role == "me" for t in takes)
+        recorded = 0
+        for take in takes:
+            try:
+                recorded += take.path.stat().st_size
+            except OSError:
+                # The writer may not have opened the file yet.
+                recorded += self.elapsed() * rec.BYTES_PER_SECOND
+        self._space_warning = recording.finish_warning(
+            free, microphones, len(takes) - microphones, seconds=self.elapsed(), recorded=recorded, active=active)
+        return rec.room(free, active)
+
     def _look_at_disk(self) -> None:
         with self._lock:
             if self._state in ("recording", "paused"):
                 self._save_locked()
-            tracks = sum(1 for t in self._takes.values() if t.ended is None)
+            takes = tuple(self._takes.values())
         try:
             free = shutil.disk_usage(self.folder).free
         except OSError as e:
             complain("the room on the disk", e)
             return
-        self._left = rec.seconds_left(free, tracks)
-        state = rec.room(free, tracks)
+        state = self._update_room(free, takes)
         if state == "stop" and self._state in ("recording", "paused"):
             self._say(DISK_FULL)
             self._error = _("The disk is almost full: the recording was stopped and its files closed.")
@@ -956,9 +977,19 @@ class Recorder:
                 and (self._call_end.ended is not None or not open_mic)):
             self._call_state_locked(callmute.UNKNOWN, "call-window")
 
+    def _teams_shown(self) -> str:
+        """The call's window as the recording's page says it."""
+        return CALL_UNRECOGNISED if self._unrecognised.found else self._teams_state
+
     def _check_call(self, devices, at):
         with self._lock:
             open_mic = any(d.kind == dev.INPUT and dev.call_program(d, self._call_browsers) for d in devices)
+            in_teams = any(d.kind == dev.INPUT and teams.EXECUTABLE in map(dev.program_name, d.programs)
+                           for d in devices)
+            if self._unrecognised.look(at, self._teams_state, self._teams_in_call, in_teams,
+                                       self._last_output_sound):
+                note("Teams holds a microphone and none of its windows shows a call: its controls are not recognised")
+                self._events.append(Event(at, CALL_UNRECOGNISED))
             if self.call_stop_minutes is None:
                 self._end_held_mute_locked(open_mic)
                 return False

@@ -50,6 +50,11 @@
   </requires>
 
   <releases>
+    <release version="0.1.26" date="2026-12-19" type="stable">
+      <description>
+        <p>Finishing asks only for the disk space it really needs and explains what to do when there is not enough, the view switcher is back in the header bar, and following the call at the start of a recording is reliable.</p>
+      </description>
+    </release>
     <release version="0.1.25" date="2026-12-16" type="stable">
       <description>
         <p>Meetings becomes the third view with a count of what needs attention, pausing keeps call details and audio out of the recording, and custom models, resumed transcriptions and installer cleanup are checked more strictly.</p>

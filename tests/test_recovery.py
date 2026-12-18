@@ -32,6 +32,87 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(item.takes()[0].muted, ((2, None),))
         self.assertEqual(item.takes()[0].began, 1)
 
+    def test_full_disk_prevents_even_creating_the_work_folder(self):
+        import errno
+        from types import SimpleNamespace
+        from scriba.app.backend import Backend
+        from scriba.app.meeting_work import MeetingWork
+
+        flac(self.path, 3, .3)
+        take = recording.Take("mic", "me", "Mic", self.path, -12)
+        queue = MeetingWork(self.root / "state")
+        with patch("scriba.app.recording._workspace", side_effect=OSError(errno.ENOSPC, "full")), \
+                patch("scriba.app.meeting_work.shutil.disk_usage", return_value=SimpleNamespace(free=0)), \
+                self.assertRaises(recording.InsufficientSpace) as caught:
+            Backend(None, None).finish([take], self.folder, self.stem, check_space=queue.check_space)
+        self.assertIn("0.0 MB free", str(caught.exception))
+        self.assertTrue(self.path.is_file())
+
+    def test_refusal_at_join(self):
+        self._refuse_and_retry(recording.JOINING)
+
+    def test_refusal_at_trim_preserves_the_answer(self):
+        self._refuse_and_retry(recording.TRIMMING)
+
+    def test_refusal_at_cleaning(self):
+        self._refuse_and_retry(recording.CLEANING)
+
+    def test_refusal_at_mix_releases_the_cleaned_wavs(self):
+        self._refuse_and_retry(recording.MIXING)
+
+    def _refuse_and_retry(self, phase):
+        from types import SimpleNamespace
+        from scriba.app import meetings
+        from scriba.app.backend import Backend
+        from scriba.app.meeting_work import MeetingWork
+
+        output = self.folder / f"{self.stem}_output.flac"
+        flac(self.path, 12, .3)
+        flac(output, 12, .2)
+        originals = {path: path.read_bytes() for path in (self.path, output)}
+        journal = recovery.Journal(self.folder, self.stem)
+        takes = [recording.Take("mic", "me", "Mic", self.path, -12, muted=((2., 4.),)),
+                 recording.Take("out", "others", "Out", output, -14)]
+        trim = phase == recording.TRIMMING
+        journal.save("finishing:closing", takes, 12, cut=("silent", 8.) if trim else None)
+        queue = MeetingWork(self.root / "state")
+        backend = Backend(None, None)
+
+        def attempt(current, refuse=None, tracks=None):
+            summary = (12, ["me", "others"]) if tracks else current.summary
+            job = queue.finish_recording(backend, current, self.folder, self.stem, *summary, None, takes=tracks)
+
+            def usage(folder):
+                full = job.estimate.snapshot().step == refuse
+                return SimpleNamespace(free=1000 if full else 1_000_000_000)
+
+            with patch("scriba.app.meeting_work.shutil.disk_usage", side_effect=usage):
+                return queue.execute(job)
+
+        if trim:
+            self.assertTrue(attempt(journal, tracks=takes).pending)
+            item, = meetings.catalogue(self.root)
+            self.assertTrue(recovery.answer_choice(item.journal, item.journal.proposal, (0., 8.)))
+            item, = meetings.catalogue(self.root)
+            journal = item.journal
+        with self.assertRaises(recording.InsufficientSpace):
+            attempt(journal, phase, None if trim else takes)
+        for path, content in originals.items():
+            self.assertEqual(path.read_bytes(), content)
+        self.assertEqual(list(self.folder.glob(".scriba-work-*")), [])
+        self.assertEqual(list(self.folder.rglob("*.wav")), [])
+        item, = meetings.catalogue(self.root)
+        self.assertEqual(item.state.action, "choose" if trim else "recover")
+        if trim:
+            self.assertEqual(item.journal.proposal.selection(), (0., 8.))
+        result = attempt(item.journal)
+        self.assertTrue(result.together.is_file())
+        media = ffmpeg.probe(result.recording)
+        self.assertAlmostEqual(media.duration, 8 if trim else 12, delta=.3)
+        self.assertEqual(len(media.roles), 2)
+        self.assertEqual(media.roles[0].muted, ((2., 4.),))
+        self.assertEqual(recovery.pending(self.root), [])
+
     def test_orphan_is_proposed_and_can_be_completed(self):
         flac(self.path, 2, .3)
         item, = recovery.pending(self.root)
@@ -106,9 +187,11 @@ class RecoveryTest(unittest.TestCase):
         journal = recovery.Journal(self.folder, self.stem)
         take = recording.Take("me-1", "me", "Mic", self.path, -10)
         joined = recording.join([take], self.folder, self.stem)
-        journal.save("finishing:mixing", [take], 2, joined=joined, mix_takes=[take])
-        steps = []
-        result = recovery.resume(recovery.pending(self.root)[0], progress=steps.append)
+        journal.save("finishing:mixing", [take], 0, joined=joined, mix_takes=[take])
+        steps, checks = [], []
+        result = recovery.resume(recovery.pending(self.root)[0], progress=steps.append,
+                                 check_space=lambda folder, size: checks.append(size))
+        self.assertGreater(checks[0], recording.required_space([take], 1, mixing=True))
         self.assertEqual(steps, [recording.MIXING])
         self.assertEqual(result.recording, joined)
         self.assertEqual(list(self.folder.glob("*.mka")), [joined])

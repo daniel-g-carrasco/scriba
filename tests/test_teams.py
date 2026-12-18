@@ -1,4 +1,6 @@
 """The reader's policy and lifecycle without Teams or a desktop."""
+import contextlib
+import io
 import threading
 import unittest
 from unittest.mock import Mock
@@ -99,7 +101,7 @@ class CaptureTest(unittest.TestCase):
         stop, readings = threading.Event(), []
         reader = Mock()
         reader.covered = None
-        reader.read.side_effect = [teams.com.ElementGone("property: 0x80040201"), OSError("invented failure"),
+        reader.read.side_effect = [teams.com.ElementGone("property", 0x80040201), OSError("invented failure"),
                                    teams.Reading("ready", ("Ada Example",), 2)]
 
         def told(reading):
@@ -107,11 +109,40 @@ class CaptureTest(unittest.TestCase):
             if len(readings) == 3:
                 stop.set()
         with unittest.mock.patch.object(teams, "complain") as said:
-            teams.follow(told, stop, every=0.001, opener=lambda: reader)
+            self.assertTrue(teams.follow(told, stop, every=0.001, opener=lambda: reader))
         self.assertEqual([(r.state, r.error) for r in readings],
                          [("unavailable", False), ("unavailable", True), ("ready", False)])
         said.assert_called_once()
         self.assertEqual(said.call_args.args[0], "reading Teams observations")
+
+    def test_a_window_that_cannot_be_opened_is_one_error_and_said_with_its_code(self):
+        # 11/12/2026: no name, no title and no people for a whole meeting, and nothing told to the user
+        def refused():
+            teams.com._checked(-2147467259, "CreatePropertyCondition")      # E_FAIL
+        readings = []
+        with contextlib.redirect_stderr(io.StringIO()) as trace:
+            followed = teams.follow(readings.append, threading.Event(), every=0.001, opener=refused)
+        self.assertFalse(followed)                  # the recorder then says the call's window is not read
+        self.assertEqual([(r.state, r.error) for r in readings], [("unavailable", True)])
+        self.assertIn("opening Teams observations: ComError [CreatePropertyCondition, hresult 0x80004005]",
+                      trace.getvalue())
+
+    def test_a_timeout_of_teams_is_a_failure_with_its_code_in_the_log(self):
+        # 14/12/2026: "FindAll: 0x80131505", UIA_E_TIMEOUT: Teams did not answer; rare, so it stays in the log
+        stop, readings = threading.Event(), []
+        reader = Mock()
+        reader.covered = None
+        reader.read.side_effect = [teams.com.ComError("FindAll", 0x80131505), teams.Reading("ready", ("Ada Example",), 2)]
+
+        def told(reading):
+            readings.append(reading)
+            if len(readings) == 2:
+                stop.set()
+        with contextlib.redirect_stderr(io.StringIO()) as trace:
+            teams.follow(told, stop, every=0.001, opener=lambda: reader)
+        self.assertEqual([(r.state, r.error) for r in readings], [("unavailable", True), ("ready", False)])
+        self.assertIn("reading Teams observations: ComError [FindAll, hresult 0x80131505]", trace.getvalue())
+        self.assertNotIn("Ada Example", trace.getvalue())
 
     def test_end_requires_a_seen_meeting_and_six_consecutive_absences(self):
         states = (["no-meeting"] * 6 + ["ready"] + ["no-meeting"] * 5 + ["unavailable", "minimized"]

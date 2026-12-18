@@ -5,6 +5,20 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 are `0.x` while the app evolves. Stable Windows and Linux packages are
 available from GitHub Releases. Linux Flatpak builds and runtime checks use GNOME Platform 50. The app's metainfo carries a shorter description.
 
+## [0.1.26] - 2026-12-19
+
+### Fixed
+- Finishing no longer asks for far more disk space than it uses: the estimate comes from what is actually written. When there is not enough room, the message says how much is needed and how much is free, that the recording is safe, and that it can be finished from Meetings; temporary files are removed.
+- Record, Transcribe and Meetings are back in the header bar and move to the bottom only when the window is narrow. On first start the window opens wide enough.
+- When a recording starts, the Windows microphone indicator and the call window are opened one at a time, with a retry: before, now and then one of them failed to open and that recording had no names or no mute.
+- A recording started while another meeting is being finished has its own space reserve.
+- The button that resumes a transcription says “Resume Transcription”; at the end of a recording there is a single notice, with an “Open Folder” button.
+
+### Added
+- A warning before and during recording when disk space may not be enough to finish. Recording is never prevented or stopped.
+- Scriba says when it cannot read the microphone indicator or the call window, and when it no longer recognises a Teams call, for example after a Teams update.
+- The error log keeps the operation and the numeric error code, with no paths or names.
+
 ## [0.1.25] - 2026-12-16
 
 ### Changed

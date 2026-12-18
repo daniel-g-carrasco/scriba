@@ -42,13 +42,53 @@ class MeetingWorkTest(unittest.TestCase):
         with recovery.file_lock(self.queue.lock_path), self.assertRaises(recovery.Busy):
             competitor.execute(Work("other", lambda: self.fail("overlapping work"), None))
 
-    def test_space_preflight_keeps_the_capture_reserve(self):
-        self.queue.begin_capture(self.root, 2)
-        with patch("scriba.app.meeting_work.shutil.disk_usage", return_value=SimpleNamespace(free=3000)):
+    def test_capture_can_start_after_the_space_check(self):
+        usage = SimpleNamespace(free=600_000_000)
+        with patch("scriba.app.meeting_work.shutil.disk_usage", return_value=usage):
+            with self.assertRaises(recording.InsufficientSpace):
+                self.queue.check_space(self.root, 300_000_000)
+            usage.free = 650_000_000
+            self.queue.check_space(self.root, 300_000_000)
+            self.queue.planned_tracks = 6
+            with self.assertRaises(recording.InsufficientSpace):
+                self.queue.check_space(self.root, 300_000_000)
+
+    def test_space_preflight_keeps_the_larger_active_capture_reserve(self):
+        self.queue.begin_capture(self.root, 6)
+        with patch("scriba.app.meeting_work.shutil.disk_usage", return_value=SimpleNamespace(free=350_000_000)):
             with self.assertRaises(Failure):
                 self.queue.check_space(self.root, 2000)
             self.queue.released_capture()
             self.queue.check_space(self.root, 2000)
+
+    def test_peak_covers_the_measured_echo_workspace_without_charging_for_silent_outputs(self):
+        tracks = [recording.Take("mic", "me", "mic", self.root / "mic.flac"),
+                  recording.Take("speaker", "others", "speaker", self.root / "speaker.flac", -10)]
+        silent = [recording.Take(str(i), "others", "silent", self.root / str(i)) for i in range(2)]
+        kept = recording.audible_tracks(tracks + silent)
+        self.assertEqual(kept, tracks)
+        needed = recording.required_space(kept, 3238, copies=314_000_000)
+        self.assertGreater(needed, 1_400_000_000)
+        with patch("scriba.app.meeting_work.shutil.disk_usage", return_value=SimpleNamespace(free=1_900_000_000)):
+            self.queue.check_space(self.root, needed)
+        self.assertLess(recording.required_space(kept, 3238, mixing=True), 350_000_000)
+        self.assertGreater(recording.required_space(tracks + silent, 3238, copies=314_000_000), needed)
+
+    def test_a_space_warning_does_not_veto_capture(self):
+        from scriba.core import recording as capture
+
+        self.assertIn("ten minutes", recording.finish_warning(1000, 1, 3))
+        self.assertTrue(capture.may_start(1_900_000_000, 4))
+        self.assertTrue(recording.finish_warning(1_900_000_000, 1, 3))
+        self.assertTrue(recording.finish_warning(1_900_000_000, 1, 3, seconds=3238, recorded=314_000_000, active=4))
+        self.assertFalse(recording.finish_warning(10_000_000_000, 1, 3, seconds=3238, recorded=314_000_000, active=4))
+
+    def test_the_message_identifies_the_disk_both_amounts_and_the_way_back(self):
+        with patch("scriba.app.meeting_work.shutil.disk_usage", return_value=SimpleNamespace(free=650_000_000)):
+            with self.assertRaises(recording.InsufficientSpace) as caught:
+                self.queue.check_space(self.root, 1_582_000_000)
+        for word in ("safe", "1928 MB", "650 MB", self.root.resolve().drive or str(self.root.resolve()), "Meetings"):
+            self.assertIn(word, str(caught.exception))
 
     def test_capture_is_not_handed_off_before_its_checkpoint_is_saved(self):
         folder = self.root / "2026-12-01 09-00-00"

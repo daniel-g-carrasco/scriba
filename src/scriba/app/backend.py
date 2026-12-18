@@ -258,18 +258,20 @@ class Backend:
         return recorder.Recorder(plan, folder, stem)
 
     def finish(self, takes, folder: Path, stem: str, cancelled: threading.Event | None = None,
-               progress=None, *, elapsed=0.0, mix_progress=None, fraction=None, journal=None, offer_cut=False):
+               progress=None, *, elapsed=0.0, mix_progress=None, fraction=None, journal=None, offer_cut=False, check_space=None):
         """The tracks made one file and a mix (app/recording.py, finish)."""
         from scriba.app import recording, recovery
         if journal is not None:
             return recovery.finalize(journal, takes, cancelled, progress,
-                                     elapsed=elapsed, mix_progress=mix_progress, fraction=fraction, offer_cut=offer_cut)
+                                     elapsed=elapsed, mix_progress=mix_progress, fraction=fraction, offer_cut=offer_cut, check_space=check_space)
+        if check_space is not None and elapsed <= 0:
+            elapsed = recovery.recorded_length(takes, cancelled)
         return recording.finish(takes, folder, stem, cancelled, progress, elapsed=elapsed,
-                                mix_progress=mix_progress, fraction=fraction)
+                                mix_progress=mix_progress, fraction=fraction, check_space=check_space)
 
-    def recover(self, journal, cancelled=None, progress=None, *, fraction=None, offer_cut=False):
+    def recover(self, journal, cancelled=None, progress=None, *, fraction=None, offer_cut=False, check_space=None):
         from scriba.app import recovery
-        return recovery.resume(journal, cancelled, progress, fraction=fraction, offer_cut=offer_cut)
+        return recovery.resume(journal, cancelled, progress, fraction=fraction, offer_cut=offer_cut, check_space=check_space)
 
     def trim_tail(self, source, end, cancelled=None):
         from scriba.app import recording
@@ -285,4 +287,5 @@ class Backend:
 
     def free_space(self, folder: Path) -> int:
         import shutil
-        return shutil.disk_usage(folder).free
+        from scriba.app.paths import nearest_folder
+        return shutil.disk_usage(nearest_folder(str(folder / ".scriba-space-check"))).free

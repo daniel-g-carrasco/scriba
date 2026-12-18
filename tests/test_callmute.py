@@ -3,6 +3,8 @@ app/callmute.py), the stretches it leaves in a recording and what they do
 to the transcription (app/jobs.py), with made-up texts and levels: no call,
 no microphone opened."""
 
+import contextlib
+import io
 import tempfile
 import threading
 import time
@@ -201,9 +203,64 @@ class FollowTest(unittest.TestCase):
             raise OSError("no UI Automation")
         told = []
         with mock.patch.object(indicator, "complain") as said:
-            indicator.follow(told.append, threading.Event(), 0.01, broken)
+            followed = indicator.follow(told.append, threading.Event(), 0.01, broken)
         self.assertEqual(told, ["unknown"])
+        self.assertFalse(followed)                  # the recorder then says the mute is not followed from here
         said.assert_called_once()
+
+    def test_the_log_keeps_the_operation_and_the_code_of_a_com_failure(self):
+        # 18/12/2026, 0.1.25: "opening UI Automation for the call's mute: OSError", nothing to tell the cause by
+        from scriba.app import callmute as indicator
+
+        def refused():
+            indicator._checked(-2147467259, "CreatePropertyCondition")      # E_FAIL
+        with contextlib.redirect_stderr(io.StringIO()) as trace:
+            self.assertIsNone(indicator.opened(refused, "opening UI Automation for the call's mute"))
+        self.assertIn("opening UI Automation for the call's mute: ComError [CreatePropertyCondition, hresult 0x80004005]",
+                      trace.getvalue())
+
+    def test_a_condition_refused_while_ui_automation_starts_is_asked_again(self):
+        from scriba.app import callmute as indicator
+        self.enterContext(mock.patch.object(indicator, "CONDITION_WAIT_S", 0))
+        made = object.__new__(indicator.Indicator)
+        made._uia = None
+        for refusals, given in ((2, True), (indicator.CONDITION_TRIES, False)):
+            answers = [-2147467259] * refusals + [0]
+            create = mock.Mock(side_effect=answers)
+            with mock.patch.object(indicator, "_method", return_value=create):
+                if given:
+                    made._property_condition(indicator.UIA_AUTOMATION_ID, indicator._VARIANT())
+                    self.assertEqual(create.call_count, 3)
+                    continue
+                with self.assertRaises(indicator.ComError) as refused:
+                    made._property_condition(indicator.UIA_AUTOMATION_ID, indicator._VARIANT())
+            self.assertEqual((refused.exception.operation, refused.exception.hresult, create.call_count),
+                             ("CreatePropertyCondition", indicator.E_FAIL, indicator.CONDITION_TRIES))
+
+    def test_two_threads_open_ui_automation_at_the_same_moment(self):
+        # the recording's two watches: before the fix one opening in two failed with E_FAIL here
+        # (CreatePropertyCondition: 0x80004005). No window is looked at: the conditions alone.
+        from scriba.app import callmute as indicator
+        failed = []
+
+        def open_one(together, closing):
+            together.wait()
+            try:
+                made = indicator.Indicator(callmute.NO_PHRASES)
+            except OSError as e:
+                failed.append(str(e))
+                made = None
+            closing.wait()              # both released together: UI Automation starts again the next round
+            if made is not None:
+                made.close()
+        for _round in range(25):
+            gates = threading.Barrier(2), threading.Barrier(2)
+            threads = [threading.Thread(target=open_one, args=gates) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(failed, [])
 
     def test_the_real_indicator_reads_without_failing(self):
         # read only: the taskbar's own elements; None when no app uses the microphone now

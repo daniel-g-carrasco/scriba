@@ -1568,8 +1568,8 @@ msgid "{program} is using another microphone, {device}: Scriba goes on with the 
 msgstr "{program} usa otro micrófono, {device}. Scriba sigue grabando con el que elegiste."
 
 #: src/scriba/gui/record.py
-msgid "The recording could not be finished: {error}"
-msgstr "No se pudo finalizar la grabación: {error}"
+msgid "The recording could not be finished."
+msgstr "No se pudo completar la grabación."
 
 #: src/scriba/gui/record.py
 msgid "its level shows once a program uses it: opening it would switch the headset to telephone quality"
@@ -1600,8 +1600,8 @@ msgstr "{n} pistas"
 #: src/scriba/gui/window.py
 
 #: src/scriba/gui/window.py
-msgid "Recorded in {path}: open it once the transcription in progress is done."
-msgstr "Grabado en {path}. Ábrelo cuando termine la transcripción en curso."
+msgid "Recording saved."
+msgstr "Grabación guardada."
 
 #: src/scriba/app/jobs.py
 #, python-brace-format
@@ -2006,8 +2006,8 @@ msgstr "No se pudo seleccionar el archivo o la carpeta: {error}"
 msgid "Identifies speech segments in the recording (Silero)"
 msgstr "Identifica los segmentos de habla de la grabación (Silero)"
 
-msgid "Check the recording files in {folder}."
-msgstr "Comprueba los archivos de la grabación en {folder}."
+msgid "Recording saved. Free space to finish it in Meetings."
+msgstr "Grabación guardada. Libera espacio para completarla en Reuniones."
 
 msgid "Waiting for the Graphics Card Test to Stop…"
 msgstr "Esperando a que se detenga la prueba de las tarjetas gráficas…"
@@ -2240,6 +2240,18 @@ msgstr "No hay llamada de Teams o Meet"
 #: src/scriba/gui/record.py
 msgid "Call picture unavailable: names are not read"
 msgstr "Imagen de la llamada no disponible. No se leen los nombres."
+
+#: src/scriba/gui/record.py
+msgid "Windows' microphone indicator cannot be read: your mute in the call is followed from the call's window alone."
+msgstr "No se puede leer el indicador de micrófono de Windows. El silencio en la llamada se sigue solo desde la ventana de la llamada."
+
+#: src/scriba/gui/record.py
+msgid "The call's window cannot be read: names, the call's title and the mute shown there are not read."
+msgstr "No se puede leer la ventana de la llamada. No se leen los nombres, el título de la llamada ni el silencio que muestra."
+
+#: src/scriba/gui/record.py
+msgid "Teams is using the microphone but Scriba does not recognise a call in its window (Teams may have been updated): names and the mute shown there are not read."
+msgstr "Teams está usando el micrófono, pero Scriba no reconoce una llamada en su ventana (puede que Teams se haya actualizado). No se leen los nombres ni el silencio que muestra."
 
 #: src/scriba/gui/result.py
 #, python-brace-format
@@ -3053,8 +3065,14 @@ msgstr "Posponer"
 msgid "Finishing will pause at a safe point."
 msgstr "La finalización se pausará en un punto seguro."
 
-msgid "There is not enough room to finish this recording."
-msgstr "No hay espacio suficiente para completar la grabación."
+msgid "The recording is safe. Finishing needs {needed} on {disk}, with {free} free. Free up space, then finish the recording in Meetings."
+msgstr "La grabación está guardada. Para completarla se necesitan {needed} en {disk} y hay {free} libres. Libera espacio y complétala desde Reuniones."
+
+msgid "An hour of recording and finishing may need more space. You can still record."
+msgstr "Puede faltar espacio para grabar y procesar una hora de audio. Puedes grabar de todas formas."
+
+msgid "Recording can continue. You may need to free up space to finish it in Meetings."
+msgstr "La grabación continúa. Puede que debas liberar espacio para completarla desde Reuniones."
 
 msgid "Finish the recording before transcribing it."
 msgstr "Completa la grabación antes de transcribirla."
@@ -3110,6 +3128,9 @@ msgstr "No se pudo decodificar el audio."
 
 msgid "Review this request before resuming."
 msgstr "Revisa la solicitud antes de reanudar."
+
+msgid "Resume Transcription"
+msgstr "Reanudar transcripción"
 
 msgid "Resume Transcription?"
 msgstr "¿Reanudar la transcripción?"

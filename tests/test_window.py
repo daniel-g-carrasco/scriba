@@ -124,6 +124,71 @@ class WindowTest(unittest.TestCase):
         window.show_record()
         self.assertIs(window.views.get_visible_child(), window.record)
 
+    def test_a_recording_saved_during_transcription_offers_its_folder(self):
+        from scriba.app.recording import Finished
+
+        window = self.window()
+        with mock.patch.object(window.transcribe, "_submitting", True), \
+                mock.patch.object(window.toasts, "add_toast") as shown:
+            window.recorded(Finished(self.recording, None))
+        shown.assert_called_once()
+        toast = shown.call_args.args[0]
+        self.assertEqual(toast.get_title(), "Recording saved.")
+        self.assertEqual(toast.get_button_label(), "Open Folder")
+        with mock.patch("scriba.gui.window.ui_open_path") as opened:
+            toast.emit("button-clicked")
+            opened.assert_called_once_with(window, str(self.recording.parent))
+
+    def test_the_resume_button_names_the_action_and_the_dialog_asks_the_question(self):
+        from datetime import datetime
+        from types import SimpleNamespace
+        from scriba.app.meetings import Meeting
+
+        window = self.window()
+        request = SimpleNamespace(confirmation=True, pending=True, problem="Review", review=lambda: "Audio")
+        meeting = Meeting(self.tmp, self.recording, None, datetime.now(), "Meeting", 10, transcription=request)
+        row, _, _ = window.meetings._row(meeting)
+        button = row.get_activatable_widget()
+        self.assertEqual(button.get_label(), "Resume Transcription")
+        with mock.patch("scriba.gui.transcribe.Adw.AlertDialog") as dialog:
+            button.emit("clicked")
+        self.assertEqual(dialog.call_args.kwargs["heading"], "Resume Transcription?")
+        dialog.return_value.add_response.assert_any_call("resume", button.get_label())
+        dialog.return_value.set_default_response.assert_called_once_with("cancel")
+
+    def test_the_header_switcher_moves_below_at_the_translated_breakpoint(self):
+        self.addCleanup(i18n.use, i18n.language())
+        settings = Gtk.Settings.get_default()
+        self.addCleanup(settings.set_property, "gtk-xft-dpi", settings.props.gtk_xft_dpi)
+        for language, title in (("it", "Riunioni"), ("de", "Besprechungen")):
+            i18n.setup(TEXTDOMAIN, _setup.ROOT, language)
+            for dpi, width, top in ((96, 551, True), (96, 550, False), (120, None, True),
+                                    (120, 687, False), (120, 688, True)):
+                with self.subTest(language=language, width=width, dpi=dpi):
+                    settings.props.gtk_xft_dpi = dpi * 1024
+                    window = self.window()
+                    window.show_meetings()
+                    if width is not None:
+                        # GTK window decorations may consume part of the default
+                        # size. Exercise the exact allocation seen by the breakpoint.
+                        window.toolbar_view.get_parent().set_property("width-request", width)
+                        window.set_default_size(width, 580)
+                    window.present()
+                    self.assertTrue(_setup.spin(lambda w=window: not w.meetings.scanning))
+                    page = window.meetings.view
+                    self.assertEqual(page.get_title(), title)
+                    page.set_badge_number(3)
+
+                    def placed(w=window, above=top):
+                        return (w.get_width() > 0 and w.switcher.get_mapped() == above
+                                and w.switcher_bar.get_reveal() != above)
+
+                    self.assertTrue(_setup.spin(placed))
+                    if width is not None:
+                        self.assertEqual(window.toolbar_view.get_width(), width)
+                    self.assertEqual(window.switcher.get_parent() is not None, top)
+                    window.hide()
+
     def test_meeting_rows_recycle_and_keep_the_primary_and_menu_actions_reachable(self):
         from datetime import datetime
 

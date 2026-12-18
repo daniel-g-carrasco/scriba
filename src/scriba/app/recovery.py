@@ -214,10 +214,6 @@ class Journal:
                                         teams_peer=media.teams_peer, call_source=media.call_source))
         return takes
 
-    def verified_join(self, data):
-        found = self.joined_media(data)
-        return found[0] if found else None
-
     def joined_media(self, data):
         """Return the checked original and the tracks already read during verification."""
         if "joined" not in data:
@@ -251,7 +247,7 @@ class Journal:
                 return path, media
         return None
 
-    def keep_excerpt(self, joined, takes, elapsed, previous, offer_cut, progress, cancelled, **metadata):
+    def keep_excerpt(self, joined, takes, elapsed, previous, offer_cut, progress, cancelled, *, check_space=None, **metadata):
         """Checkpoint the answer and the excerpt before moving the complete MKA."""
         excerpt = previous.get("excerpt")
         original = previous.get("original")
@@ -289,6 +285,9 @@ class Journal:
             original = self.local(original) if original else None
         elif previous.get("phase") != "finishing:mixing":
             progress(recording.TRIMMING)
+            if check_space is not None:
+                check_space(self.folder, recording.required_space(
+                    recording.audible_tracks(takes) or takes, excerpt[1] - excerpt[0], copies=joined.stat().st_size))
             excerpt_id = previous.get("join_id") if previous.get("excerpt") else uuid.uuid4().hex
             original = joined
             self.save("finishing:trimming", takes, elapsed, joined=original, excerpt=excerpt,
@@ -443,9 +442,9 @@ def _finishing_folder(journal, takes=None, elapsed=0.0):
         yield data, saved, orphan, stem, notes
 
 
-def resume(journal, cancelled=None, progress=None, *, fraction=None, offer_cut=False):
+def resume(journal, cancelled=None, progress=None, *, fraction=None, offer_cut=False, check_space=None):
     with _finishing_folder(journal) as (data, saved, orphan, stem, notes):
-        joined = journal.verified_join(data)
+        joined, media = journal.joined_media(data) or (None, None)
         if data["phase"] == "done":
             if joined is None:
                 raise Failure(_("The saved recording could not be read."), str(journal.path))
@@ -454,20 +453,22 @@ def resume(journal, cancelled=None, progress=None, *, fraction=None, offer_cut=F
             raise Failure(_("The saved recording could not be read."), str(journal.path))
         takes = [take for take in saved if take.path.is_file() and take.path.stat().st_size > 4]
         elapsed = data.get("elapsed", 0.0) if data["phase"] != "recording" else 0.0
-        if elapsed <= 0 and joined is None:
-            elapsed = recorded_length(takes, cancelled)
+        if elapsed <= 0:
+            elapsed = media.duration if media else recorded_length(takes, cancelled)
         if joined is not None and (data.get("call_range") or data.get("excerpt") or journal.proposal
                                    or journal.legacy_choice):
             takes = saved
         elif joined is not None and len(takes) != len(data.get("takes", ())):
             if progress is not None:
                 progress(recording.MIXING)
+            if check_space is not None:
+                check_space(joined.parent, recording.required_space(media.roles, media.duration))
             together = recording.listening_mix(joined, cancelled)
             journal.save("done", saved, elapsed, joined=joined, together=together, excerpt=data.get("excerpt"))
             return recording.Finished(joined, together, notes=notes)
         finished = recording.finish(takes, journal.folder, stem, cancelled, progress, elapsed=elapsed,
                                     fraction=fraction, journal=journal, previous=data, joined=joined,
-                                    offer_cut=offer_cut)
+                                    offer_cut=offer_cut, check_space=check_space)
         finished.notes[:0] = notes
         if orphan:
             finished.notes.insert(0, _("Recovered tracks from their filenames and tags. Device changes and intervals "
@@ -476,13 +477,15 @@ def resume(journal, cancelled=None, progress=None, *, fraction=None, offer_cut=F
 
 
 def finalize(journal, takes, cancelled=None, progress=None, *, elapsed=0.0, mix_progress=None, fraction=None,
-             offer_cut=False):
+             offer_cut=False, check_space=None):
     with _finishing_folder(journal, takes, elapsed) as (data, saved, _orphan, stem, notes):
-        joined = journal.verified_join(data)
+        joined, media = journal.joined_media(data) or (None, None)
         if data.get("phase") == "done" and joined is not None:
             return recording.Finished(joined, None, notes=notes)
+        if check_space is not None and elapsed <= 0:
+            elapsed = media.duration if media else recorded_length(saved, cancelled)
         finished = recording.finish(saved, journal.folder, stem, cancelled, progress, elapsed=elapsed,
                                     mix_progress=mix_progress, fraction=fraction, journal=journal,
-                                    previous=data, joined=joined, offer_cut=offer_cut)
+                                    previous=data, joined=joined, offer_cut=offer_cut, check_space=check_space)
         finished.notes[:0] = notes
         return finished

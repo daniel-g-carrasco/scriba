@@ -1,5 +1,19 @@
 # Novità di Scriba
 
+## [0.1.26] - 2026-12-19
+
+### Correzioni
+- La rifinitura non chiede più molto più spazio su disco di quello che usa: la stima viene da ciò che scrive davvero. Se lo spazio non basta, il messaggio dice quanto serve e quanto ce n’è, che la registrazione è salva e che si completa da Riunioni; i file temporanei vengono tolti.
+- Registra, Trascrivi e Riunioni stanno di nuovo in alto nell’intestazione e scendono in basso solo quando la finestra è stretta. Al primo avvio la finestra si apre abbastanza larga.
+- All’avvio della registrazione l’indicatore del microfono di Windows e la finestra della call vengono aperti uno alla volta, con un nuovo tentativo: prima, ogni tanto, uno dei due non si apriva e per quella registrazione mancavano i nomi o il muto.
+- Una registrazione avviata mentre un’altra riunione è in rifinitura ha la sua riserva di spazio.
+- Il pulsante per riprendere una trascrizione dice «Riprendi trascrizione»; alla fine della registrazione c’è un solo avviso, con il pulsante «Apri cartella».
+
+### Aggiunte
+- Un avviso prima e durante la registrazione quando lo spazio su disco potrebbe non bastare per rifinire. La registrazione non viene mai impedita né fermata.
+- Scriba dice quando non riesce a leggere l’indicatore del microfono o la finestra della call, e quando non riconosce più una call di Teams, per esempio dopo un suo aggiornamento.
+- Il registro degli errori riporta l’operazione e il codice numerico dell’errore, senza percorsi né nomi.
+
 ## [0.1.25] - 2026-12-16
 
 ### Modifiche

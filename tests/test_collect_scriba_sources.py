@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import _setup
+from tools import msys2_sources
 
 SPEC = importlib.util.spec_from_file_location("collect_scriba_sources", _setup.ROOT / "tools" / "collect_scriba_sources.py")
 sources = importlib.util.module_from_spec(SPEC)
@@ -218,7 +219,7 @@ class SourceCollectionTest(unittest.TestCase):
             sources.load_inventory(path)
 
     def test_epoch_is_retained_in_metadata_but_removed_from_archive_filename(self):
-        self.assertEqual(sources.archive_version("1:1.9.5-2"), "1.9.5-2")
+        self.assertEqual(msys2_sources.archive_version("1:1.9.5-2"), "1.9.5-2")
         self.assertEqual(sources.evidence_token("example", "1:1.9.5-2"), "example-1%3A1.9.5-2")
 
     def test_generated_inputs_are_checked_without_claiming_generated_bytes_match_inputs(self):

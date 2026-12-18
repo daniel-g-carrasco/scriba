@@ -12,38 +12,32 @@ from __future__ import annotations
 
 import argparse
 import base64
-import contextlib
 import hashlib
 import json
 import os
-import posixpath
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
-import tempfile
 import urllib.error
 import urllib.parse
-import urllib.request
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 try:
     import gstplay_receipt
+    import msys2_sources as ms
 except ModuleNotFoundError:
-    from tools import gstplay_receipt
+    from tools import gstplay_receipt, msys2_sources as ms
 
 ROOT = Path(__file__).resolve().parent.parent
-PREFIX = "mingw-w64-ucrt-x86_64-"
-ALGORITHMS = {"sha256sums": "sha256", "sha512sums": "sha512", "b2sums": "blake2b",
-              "sha1sums": "sha1", "md5sums": "md5", "sha224sums": "sha224", "sha384sums": "sha384"}
-MAX_METADATA = 4 << 20
-MAX_UNPACKED = 32 << 30
-
-
-class SourceError(Exception):
-    """Missing or unverifiable input: collection must not substitute another version."""
-
+PREFIX = ms.PREFIX
+SourceError = ms.SourceError
+archive_reader = ms.archive_reader
+signature_fingerprint = ms.signature_fingerprint
+safe_member = ms.safe_member
+safe_name = ms.safe_name
+sha256 = ms.sha256
 
 # MSYS2 packages whose signed source archive holds a PKGBUILD other than the
 # one their binary was built from (the binary's BUILDINFO names its recipe by
@@ -77,54 +71,8 @@ def recipe_exception(base, version, source_hash, binary_hash, root=None):
     return {**known, "path": recipe}
 
 
-def sha256(path):
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as stream:
-        while chunk := stream.read(1 << 20):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def safe_member(name):
-    if not isinstance(name, str) or not name or "\\" in name or "\0" in name or ":" in name:
-        raise SourceError("unsafe archive or bundle path")
-    if name.startswith("/") or re.match(r"^[A-Za-z]:", name) or ".." in name.split("/"):
-        raise SourceError("unsafe archive or bundle path")
-    clean = str(PurePosixPath(name))
-    if clean == ".":
-        raise SourceError("empty archive or bundle path")
-    return clean
-
-
-def safe_name(name):
-    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+_.~@-]*", name):
-        raise SourceError("invalid package name or version")
-    return name
-
-
-def safe_version(version):
-    if not isinstance(version, str):
-        raise SourceError("invalid package version")
-    plain = version
-    if ":" in version:
-        epoch, plain = version.split(":", 1)
-        if not epoch.isdecimal():
-            raise SourceError("invalid package epoch")
-    safe_name(plain)
-    return version
-
-
-def archive_version(version):
-    safe_version(version)
-    if ":" in version:
-        epoch, version = version.split(":", 1)
-        if not epoch.isdecimal() or not version:
-            raise SourceError("invalid package epoch")
-    return version
-
-
 def evidence_token(package, version):
-    return urllib.parse.quote(safe_name(package) + "-" + safe_version(version), safe="+_.~-@")
+    return urllib.parse.quote(safe_name(package) + "-" + ms.safe_version(version), safe="+_.~-@")
 
 
 def package_repositories(package):
@@ -151,23 +99,6 @@ def bundle_path(bundle, relative):
     return path
 
 
-def fields(text):
-    result = {}
-    for line in text.splitlines():
-        if line.strip() and not line.lstrip().startswith("#"):
-            key, separator, value = line.strip().partition(" = ")
-            if separator:
-                result.setdefault(key, []).append(value)
-    return result
-
-
-def single(data, key):
-    values = data.get(key, [])
-    if len(values) != 1:
-        raise SourceError(f"metadata needs exactly one {key}")
-    return values[0]
-
-
 def load_inventory(path):
     path = Path(path)
     if path.suffix.lower() == ".json":
@@ -188,7 +119,7 @@ def load_inventory(path):
     seen = set()
     for entry in data["packages"]:
         name = safe_name(entry["package"])
-        safe_version(entry["version"])
+        ms.safe_version(entry["version"])
         if name in seen:
             raise SourceError(f"duplicate inventory package: {name}")
         seen.add(name)
@@ -220,108 +151,9 @@ def load_inventory(path):
     return data
 
 
-@contextlib.contextmanager
-def archive_reader(path, zstd=None):
-    path = Path(path)
-    process = None
-    with tempfile.TemporaryFile() as errors:
-        try:
-            if path.suffix == ".zst":
-                executable = zstd or shutil.which("zstd")
-                if not executable:
-                    raise SourceError("zstd is required to read .zst archives")
-                process = subprocess.Popen([str(executable), "-q", "-d", "-c", str(path)],
-                                           stdout=subprocess.PIPE, stderr=errors)
-                stream = process.stdout
-            else:
-                stream = path.open("rb")
-            try:
-                with tarfile.open(fileobj=stream, mode="r|*") as archive:
-                    yield archive
-                # tar stops at its end marker; the record padding after it may
-                # still be in the pipe. Closing early makes zstd fail on a
-                # broken pipe, so read to the end as collect_sources.py does.
-                if process is not None:
-                    while stream.read(1 << 16):
-                        pass
-            finally:
-                stream.close()
-            if process is not None and process.wait() != 0:
-                raise SourceError(f"cannot decompress {path.name}")
-        except (tarfile.TarError, EOFError) as error:
-            raise SourceError(f"invalid archive {path.name}: {type(error).__name__}") from error
-        finally:
-            if process is not None and process.poll() is None:
-                process.terminate()
-                process.wait()
-
-
-def scan_archive(path, wanted=(), source=False, zstd=None):
-    """Read metadata and selected file hashes; never materialise tar members."""
-    records, texts, algorithms, total = {}, {}, ({"sha256", *ALGORITHMS.values()} if source else {"sha256"}), 0
-    with archive_reader(path, zstd) as archive:
-        for member in archive:
-            name = safe_member(member.name)
-            if name in records:
-                raise SourceError(f"duplicate archive member: {name}")
-            total += member.size
-            if total > MAX_UNPACKED:
-                raise SourceError("archive exceeds uncompressed size limit")
-            record = {"size": member.size, "type": "directory" if member.isdir() else "other"}
-            records[name] = record
-            if member.issym() or member.islnk():
-                target = member.linkname
-                if "\\" in target or target.startswith("/") or re.match(r"^[A-Za-z]:", target):
-                    raise SourceError("unsafe archive link")
-                combined = (str(PurePosixPath(name).parent / target) if member.issym() else target)
-                safe_member(posixpath.normpath(combined))
-                record.update(type="link", target=target)
-                continue
-            if not member.isfile():
-                if not member.isdir():
-                    raise SourceError("unsupported special archive member")
-                continue
-            record["type"] = "file"
-            metadata = PurePosixPath(name).name in (".PKGINFO", ".BUILDINFO", ".SRCINFO", "PKGBUILD")
-            hashed = metadata or name in wanted or source
-            if not hashed:
-                continue
-            if metadata and member.size > MAX_METADATA:
-                raise SourceError("archive metadata exceeds size limit")
-            digest = {algorithm: hashlib.new(algorithm) for algorithm in algorithms}
-            pieces = []
-            stream = archive.extractfile(member)
-            if stream is None:
-                raise SourceError("missing archive member data")
-            with stream:
-                while chunk := stream.read(1 << 20):
-                    for hasher in digest.values():
-                        hasher.update(chunk)
-                    if metadata:
-                        pieces.append(chunk)
-            record["hashes"] = {key: value.hexdigest() for key, value in digest.items()}
-            if metadata:
-                texts[name] = b"".join(pieces)
-                if name.endswith("/.SRCINFO"):
-                    info = fields(texts[name].decode("utf-8"))
-                    algorithms.update(ALGORITHMS[key] for key in ALGORITHMS if key in info)
-    return records, texts
-
-
-def source_filename(value):
-    alias, separator, url = value.partition("::")
-    if separator:
-        name = safe_member(alias)
-    else:
-        url = value
-        parsed = urllib.parse.urlsplit(url)
-        name = safe_member(urllib.parse.unquote(PurePosixPath(parsed.path).name) if parsed.scheme else value)
-    return name, url
-
-
 def inspect_source(path, base, recipe_hash, zstd=None, version=None):
     safe_name(base)
-    records, texts = scan_archive(path, source=True, zstd=zstd)
+    records, texts = ms.scan_archive(path, source=True, zstd=zstd)
     recipe = texts.get(f"{base}/PKGBUILD")
     srcinfo = texts.get(f"{base}/.SRCINFO")
     if recipe is None or srcinfo is None:
@@ -332,50 +164,10 @@ def inspect_source(path, base, recipe_hash, zstd=None, version=None):
         exception = recipe_exception(base, version, actual, recipe_hash)
         if exception is None:
             raise SourceError("PKGBUILD checksum differs from binary BUILDINFO")
-    info = fields(srcinfo.decode("utf-8"))
-    if single(info, "pkgbase") != base:
+    info = ms.fields(srcinfo.decode("utf-8"))
+    if ms.single(info, "pkgbase") != base:
         raise SourceError("source pkgbase differs from binary")
-    payloads = []
-    for suffix in ("", "_x86_64"):
-        declared = info.get("source" + suffix, [])
-        checksums = {algorithm: info[key + suffix] for key, algorithm in ALGORITHMS.items() if key + suffix in info}
-        if any(len(values) != len(declared) for values in checksums.values()):
-            raise SourceError("source and checksum counts differ")
-        for index, value in enumerate(declared):
-            filename, url = source_filename(value)
-            expected = {algorithm: values[index] for algorithm, values in checksums.items()}
-            if not expected:
-                raise SourceError("source has no declared checksum")
-            vcs = urllib.parse.urlsplit(url).scheme.split("+", 1)[0] in ("git", "hg", "svn", "bzr", "fossil")
-            candidates = [f"{base}/{filename}"]
-            if vcs:
-                candidates += [f"{base}/{filename.removesuffix('.git')}", f"{base}/{filename}.git"]
-                material = [name for name in records if any(name == candidate or name.startswith(candidate + "/")
-                                                           for candidate in candidates)]
-                if not material:
-                    raise SourceError(f"missing VCS material: {filename}")
-                fragment = urllib.parse.parse_qs(urllib.parse.urlsplit(url).fragment)
-                revision = next(iter(fragment.get("commit", fragment.get("tag", fragment.get("branch", [])))), "")
-                payloads.append({"source": value, "status": "vcs_unchecked", "revision": revision,
-                                 "members": material[:20], "member_count": len(material), "checksums": expected})
-                continue
-            record = records.get(candidates[0])
-            if record is None or record.get("type") != "file":
-                raise SourceError(f"missing declared source: {filename}")
-            if not record.get("hashes"):
-                raise SourceError(f"source checksum unavailable for nested member: {filename}")
-            checked = {}
-            for algorithm, checksum in expected.items():
-                if checksum == "SKIP":
-                    continue
-                got = record["hashes"].get(algorithm)
-                if got is None or got != checksum:
-                    raise SourceError(f"source checksum mismatch: {filename} ({algorithm})")
-                checked[algorithm] = got
-            payloads.append({"source": value, "file": candidates[0], "status": "verified" if checked else "skipped",
-                             "checksums": expected, "verified_hashes": checked, "sha256": record["hashes"]["sha256"]})
-    if not payloads:
-        raise SourceError("SRCINFO declares no source payloads")
+    payloads = ms.source_payloads(base, info, records)
     result = {"base": base, "recipe_sha256": actual, "payloads": payloads,
               "unhashed_sources": sum(payload["status"] != "verified" for payload in payloads)}
     if exception is not None:
@@ -390,22 +182,8 @@ def inspect_binary(path, entry, bundle, zstd=None):
     generated_inputs = entry.get("_generated_inputs", [])
     wanted = {safe_member(value["package_file"])
               for value in [*origins.values(), *module_origins.values(), *generated_inputs]}
-    records, texts = scan_archive(path, wanted=wanted, zstd=zstd)
-    pkg = texts.get(".PKGINFO", texts.get("./.PKGINFO"))
-    build = texts.get(".BUILDINFO", texts.get("./.BUILDINFO"))
-    if pkg is None or build is None:
-        raise SourceError("binary package is missing PKGINFO or BUILDINFO")
-    info, build_info = fields(pkg.decode("utf-8")), fields(build.decode("utf-8"))
-    if single(info, "pkgname") != entry["package"] or single(build_info, "pkgname") != entry["package"]:
-        raise SourceError("binary package name differs from inventory")
-    if single(info, "pkgver") != entry["version"] or single(build_info, "pkgver") != entry["version"]:
-        raise SourceError("binary package version differs from inventory")
-    base = safe_name(single(info, "pkgbase"))
-    if entry.get("base", base) != base or single(build_info, "pkgbase") != base:
-        raise SourceError("binary pkgbase differs from inventory")
-    recipe_hash = single(build_info, "pkgbuild_sha256sum")
-    if not re.fullmatch(r"[0-9a-f]{64}", recipe_hash):
-        raise SourceError("invalid binary PKGBUILD hash")
+    records, texts = ms.scan_archive(path, wanted=wanted, zstd=zstd)
+    base, recipe_hash, pkg, build = ms.binary_metadata(texts, entry)
     files = []
     for relative in entry.get("files", []):
         actual = sha256(bundle_path(bundle, relative))
@@ -431,14 +209,6 @@ def inspect_binary(path, entry, bundle, zstd=None):
     return {"base": base, "recipe_sha256": recipe_hash, "files": files, "module_inputs": modules,
             "generated_inputs": generated,
             "pkginfo_text": pkg.decode("utf-8"), "buildinfo_text": build.decode("utf-8")}
-
-
-def signature_fingerprint(output, returncode):
-    bad = re.search(r"\[GNUPG:\] (?:BADSIG|ERRSIG|REVKEYSIG|EXPSIG|EXPKEYSIG|NO_PUBKEY)\b", output)
-    valid = re.findall(r"^\[GNUPG:\] VALIDSIG ([0-9A-Fa-f]{40,64})\b", output, re.MULTILINE)
-    if returncode or bad or not valid:
-        raise SourceError("archive signature could not be verified")
-    return valid[0].upper()
 
 
 def write_new(path, data):
@@ -489,31 +259,6 @@ def verify_signature(archive, signature, work, gpgv):
     return {"fingerprint": fingerprint, "archive_sha256": sha256(archive), "signature_sha256": sha256(signature)}
 
 
-def download(url, destination, max_bytes=4 << 30):
-    destination = Path(destination)
-    if destination.is_file():
-        return destination
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    request = urllib.request.Request(url, headers={"User-Agent": "Scriba-source-collector"})
-    fd, partial = tempfile.mkstemp(prefix="source-download-", dir=destination.parent)
-    try:
-        with os.fdopen(fd, "wb") as out, urllib.request.urlopen(request, timeout=60) as response:
-            total = 0
-            while chunk := response.read(1 << 20):
-                total += len(chunk)
-                if total > max_bytes:
-                    raise SourceError("download exceeds size limit")
-                out.write(chunk)
-        # A hard link claims a new name atomically; never replace an existing file.
-        try:
-            os.link(partial, destination)
-        except FileExistsError:
-            pass
-    finally:
-        Path(partial).unlink(missing_ok=True)
-    return destination
-
-
 def exact_archive(stem, suffix, repository, folder, caches=()):
     safe_name(stem)
     for extension in ("zst", "xz", "gz"):
@@ -529,8 +274,8 @@ def exact_archive(stem, suffix, repository, folder, caches=()):
         filename = f"{stem}.{suffix}.tar.{extension}"
         url = repository.rstrip("/") + "/" + urllib.parse.quote(filename)
         try:
-            archive = download(url, Path(folder) / filename)
-            download(url + ".sig", Path(folder) / (filename + ".sig"))
+            archive = ms.download(url, Path(folder) / filename)
+            ms.download(url + ".sig", Path(folder) / (filename + ".sig"))
             return archive, url
         except urllib.error.HTTPError as error:
             if error.code != 404:
@@ -627,7 +372,7 @@ def collect(args):
         safe_name(name)
         version = version if separator else installed_version(args.pacman_root, name)
         if not any(entry["package"] == name for entry in entries):
-            entries.append({"package": name, "version": safe_version(version), "files": [], "role": "extra-build-tool"})
+            entries.append({"package": name, "version": ms.safe_version(version), "files": [], "role": "extra-build-tool"})
     if args.select:
         selected = set(args.select)
         entries = [entry for entry in entries if entry["package"] in selected or entry["package"].removeprefix(PREFIX) in selected]
@@ -652,18 +397,18 @@ def collect(args):
         try:
             binary_repo, source_repo, architecture = package_repositories(entry["package"])
             binary_repo, source_repo = args.binary_repo or binary_repo, args.source_repo or source_repo
-            stem = safe_name(entry["package"] + "-" + archive_version(entry["version"]) + "-" + architecture)
+            stem = safe_name(entry["package"] + "-" + ms.archive_version(entry["version"]) + "-" + architecture)
             # The installed package cache is read only. Downloads go to our separate cache.
             binary, binary_url = exact_archive(stem, "pkg", binary_repo, cache, (args.package_cache,))
             binary_signature = verify_signature(binary, binary.with_name(binary.name + ".sig"), work, args.gpgv)
             checked = inspect_binary(binary, entry, args.bundle, args.zstd)
-            source_stem = safe_name(checked["base"] + "-" + archive_version(entry["version"]))
+            source_stem = safe_name(checked["base"] + "-" + ms.archive_version(entry["version"]))
             archive, source_url = exact_archive(source_stem, "src", source_repo, output / "archives", args.source_cache)
             signature = verify_signature(archive, archive.with_name(archive.name + ".sig"), work, args.gpgv)
             source = inspect_source(archive, checked["base"], checked["recipe_sha256"], args.zstd, entry["version"])
             if "recipe_exception" in source:          # the binary's own recipe, beside the source archive
                 kept = source["recipe_exception"].pop("path")
-                name = safe_name(checked["base"] + "-" + archive_version(entry["version"])) + ".binary.PKGBUILD"
+                name = safe_name(checked["base"] + "-" + ms.archive_version(entry["version"])) + ".binary.PKGBUILD"
                 write_new(output / "archives" / name, kept.read_bytes())
                 source["recipe_exception"]["file"] = "archives/" + name
             token = evidence_token(entry["package"], entry["version"])

@@ -300,6 +300,9 @@ def refine(pair: Path, mic: Path, ranges: list[tuple[float, float, float, float]
                 if high < (b - a) / rate:
                     parts.append(echo.Stretch(high, (b - a) / rate, False))
                 splice(clip, clean, parts, mixed, cancelled, progress=advance(.85, .15))
+                # Neither input is needed while the output grows by this range.
+                clip.unlink()
+                clean.unlink()
                 raw.setpos(cursor)
                 _copy_frames(raw, output, a - cursor, cancelled)
                 with wave.open(os.fspath(mixed), "rb") as reader:

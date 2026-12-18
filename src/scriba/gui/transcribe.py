@@ -876,7 +876,7 @@ class TranscribePage(Adw.Bin):
             dialog = Adw.AlertDialog(heading=_("Resume Transcription?"), body=item.review(),
                                      body_use_markup=False)
             dialog.add_response("cancel", _("Cancel"))
-            dialog.add_response("resume", _("Transcribe"))
+            dialog.add_response("resume", _("Resume Transcription"))
             dialog.set_close_response("cancel")
             dialog.set_default_response("cancel")
             dialog.connect("response", lambda _d, answer: answer == "resume" and self.retry_request(

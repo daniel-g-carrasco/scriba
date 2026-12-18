@@ -27,6 +27,7 @@ from __future__ import annotations
 import datetime
 import math
 import sys
+import time
 
 import gi
 
@@ -97,8 +98,24 @@ def alert_words(alert: levels.Alert) -> str:
     return _("No computer sound for {seconds:.0f} s.").format(seconds=alert.seconds)
 
 
+def unfollowed_words(kind: str) -> str:
+    """What of the call is not followed (recording.py), for the event and
+    for the row of the call's window; "" for another kind."""
+    return {
+        recording.NO_MUTE_INDICATOR: _("Windows' microphone indicator cannot be read: your mute in the call is "
+                                       "followed from the call's window alone."),
+        recording.NO_CALL_WINDOW: _("The call's window cannot be read: names, the call's title and the mute shown "
+                                    "there are not read."),
+        recording.CALL_UNRECOGNISED: _("Teams is using the microphone but Scriba does not recognise a call in its "
+                                       "window (Teams may have been updated): names and the mute shown there are "
+                                       "not read."),
+    }.get(kind, "")
+
+
 def event_words(event: recording.Event, minutes: int = 0) -> str:
     at = clock(event.at)
+    if warning := unfollowed_words(event.kind):
+        return warning
     if event.kind in (recording.OFF, recording.ON):
         mine = event.detail == "me"
         if event.kind == recording.OFF:
@@ -349,6 +366,10 @@ class RecordPage(Adw.Bin):
         super().__init__()
         self.window, self.app, self.backend = window, window.app, window.backend
         self.monitor = None
+        self._forecast_key = None
+        self._forecast = ""
+        self._forecast_failed = False
+        self._next_forecast = 0
         self._on_screen = False         # what the window last said (shown)
         self.work = window.work
         self.folder = None
@@ -411,6 +432,8 @@ class RecordPage(Adw.Bin):
     def _page(self) -> Gtk.Widget:
         view = Adw.ToolbarView()
         self.banner = Adw.Banner(use_markup=False, revealed=False)
+        self._banner_folder = None
+        self.banner.connect("button-clicked", self._open_banner_folder)
         view.add_top_bar(self.banner)
         self.proposal_banner = Adw.Banner(use_markup=False, button_label=_("Choose Trim"), revealed=False)
         self.proposal_banner.connect("button-clicked", lambda *_: self.window.meetings.choose_latest())
@@ -426,6 +449,8 @@ class RecordPage(Adw.Bin):
         states = Gtk.Stack(vhomogeneous=True, hhomogeneous=True)
         state_line = Gtk.Box(spacing=SPACE_XS, halign=Gtk.Align.CENTER)
         self.mute_icon = Gtk.Image(icon_name="microphone-disabled-symbolic", css_classes=["warning"], visible=False)
+        self.space_icon = Gtk.Image(icon_name="dialog-warning-symbolic", css_classes=["warning"], visible=False)
+        state_line.append(self.space_icon)
         state_line.append(self.mute_icon)
         state_line.append(self.state_label)
         states.add_named(state_line, "state")
@@ -518,6 +543,7 @@ class RecordPage(Adw.Bin):
             self.input_side.load()
             self.output_side.load()
             self._show_folder()
+            self._forecast_key = None
             self.monitor = self.backend.monitor()
             self.monitor.start()
         elif not visible and self.monitor is not None and not self._starting:
@@ -564,12 +590,17 @@ class RecordPage(Adw.Bin):
         return dev.plan(list(meters.devices), cfg.record_input, cfg.record_output, cfg.input_device,
                         cfg.output_device, meters.peaks, meters.voices)
 
+    def _state(self, text, *, muted=False, low_space=False):
+        self.mute_icon.set_visible(muted)
+        self.space_icon.set_visible(low_space)
+        warning = muted or low_space
+        if warning != self.state_label.has_css_class("warning"):
+            self.state_label.set_css_classes(["warning" if warning else "dim-label"])
+        self.state_label.set_label(text)
+
     def _show_idle(self) -> None:
-        self.mute_icon.set_visible(False)
-        self.state_label.remove_css_class("warning")
-        self.state_label.add_css_class("dim-label")
         self.time_label.set_label(clock(0))
-        self.state_label.set_label(_("Press the button to record: nothing starts by itself."))
+        self._state(_("Press the button to record: nothing starts by itself."))
         self.controls.set_visible_child_name("idle")
         self.pause_button.set_sensitive(True)
         self.stop_button.set_sensitive(True)
@@ -590,12 +621,34 @@ class RecordPage(Adw.Bin):
         call = dev.choose_output(list(meters.devices), meters.peaks).device
         self.input_side.show(meters, plan, call)
         self.output_side.show(meters, plan, call)
-        ready = plan.input is not None or bool(plan.outputs)
+        self.work.planned_tracks = plan.track_count
+        ready = plan.track_count > 0
         self.record_button.set_sensitive(ready and not self._starting)
         if not ready and meters.listed:
-            self.state_label.set_label(_("Switch on the microphone or the computer's sound to record."))
+            self._state(_("Switch on the microphone or the computer's sound to record."))
         elif ready:
-            self.state_label.set_label(_("Press the button to record: nothing starts by itself."))
+            key = (recordings_folder(self.cfg), plan.input is not None, len(plan.outputs))
+            if key != self._forecast_key or time.monotonic() >= self._next_forecast:
+                if key != self._forecast_key:
+                    self._forecast_key, self._forecast = key, ""
+                    self._forecast_failed = False
+                self._next_forecast = math.inf
+
+                def forecast():
+                    folder, microphone, outputs = key
+                    return recording.finish_warning(self.backend.free_space(folder), int(microphone), outputs)
+
+                def measured(message, error):
+                    if self._forecast_key == key:
+                        self._next_forecast = time.monotonic() + 30
+                        self._forecast = message or ""
+                        if error is not None and not self._forecast_failed:
+                            report("checking recording space", error)
+                        self._forecast_failed = error is not None
+
+                run_in_thread(forecast, measured)
+            self._state(self._forecast or _("Press the button to record: nothing starts by itself."),
+                        low_space=bool(self._forecast))
 
     def _show_folder(self) -> None:
         self.folder_row.set_subtitle(jobs.full_path(recordings_folder(self.cfg)))
@@ -622,7 +675,13 @@ class RecordPage(Adw.Bin):
             return
         open_path(self.window, str(folder))
 
-    def _banner(self, text: str) -> None:
+    def _open_banner_folder(self, _banner):
+        if self._banner_folder is not None:
+            open_path(self.window, str(self._banner_folder))
+
+    def _banner(self, text: str, *, folder=None) -> None:
+        self._banner_folder = folder
+        self.banner.set_button_label(_("Open Folder") if folder is not None else None)
         self.banner.set_title(text)
         self.banner.set_revealed(True)
 
@@ -672,7 +731,7 @@ class RecordPage(Adw.Bin):
         stem = rec.stem(now, recording.file_words()["recording"])
         monitor, self.monitor = self.monitor, None
         self._starting = True
-        self.work.begin_capture(folder, int(plan.input is not None) + len(plan.outputs))
+        self.work.begin_capture(folder, plan.track_count)
         self._stop_requested = False
         self.last_error = ""
         self.window.page_changed()
@@ -680,7 +739,7 @@ class RecordPage(Adw.Bin):
         self.output_side.set_recording(True)
         self.choose_button.set_sensitive(False)
         self.record_button.set_sensitive(False)
-        self.state_label.set_label(_("Starting…"))
+        self._state(_("Starting…"))
 
         meeting = []
 
@@ -751,7 +810,8 @@ class RecordPage(Adw.Bin):
             "minimized": _("Call window minimized: names are not read"),
             "no-meeting": _("No Teams or Meet call"),
             "unavailable": _("Call picture unavailable: names are not read"),
-        }.get(status.teams_state, "")
+            "error": unfollowed_words(recording.NO_CALL_WINDOW),
+        }.get(status.teams_state, unfollowed_words(status.teams_state))
         if status.teams_state == "ready" and status.teams_without_border >= 5:
             teams_state += " · " + _("no one recognised for {minutes} min").format(minutes=status.teams_without_border)
         self.teams_row.set_subtitle(teams_state)
@@ -761,18 +821,18 @@ class RecordPage(Adw.Bin):
                  "stopped": _("Stopped"), "failed": _("Stopped")}
         state = words.get(status.state, status.state)
         muted = status.call_muted and status.state in ("recording", "paused") and not self._stopping
-        self.mute_icon.set_visible(muted)
-        (self.state_label.add_css_class if muted else self.state_label.remove_css_class)("warning")
-        (self.state_label.remove_css_class if muted else self.state_label.add_css_class)("dim-label")
         if muted:
             state += " · " + _("microphone muted")
+        low_space = status.seconds_left < rec.WARN_MINUTES * 60
         if self._stopping:
             self._show_finishing()
-            state = self.state_label.get_label()
-        elif status.seconds_left < rec.WARN_MINUTES * 60:
+        elif low_space:
             state += " · " + _("room on the disk for about {minutes} minutes").format(
                 minutes=max(int(status.seconds_left // 60), 0))
-        self.state_label.set_label(state)
+        if not self._stopping:
+            if status.space_warning:
+                state += " · " + status.space_warning
+            self._state(state, muted=muted, low_space=low_space or bool(status.space_warning))
         paused = status.state == "paused"
         self.pause_button.get_child().set_from_icon_name("media-record-symbolic" if paused else
                                                          "media-playback-pause-symbolic")
@@ -878,7 +938,7 @@ class RecordPage(Adw.Bin):
     def _show_finishing(self):
         status = self.finishing_progress
         if status is not None and status.step:
-            self.state_label.set_label(finishing_eta(status))
+            self._state(finishing_eta(status))
             self.finish_step.set_label(finishing_words(status.step))
             self.finish_bar.set_fraction(status.fraction)
             dialog = getattr(self.app, "_finish_quit_dialog", None)
@@ -1013,14 +1073,15 @@ class RecordPage(Adw.Bin):
 
     def _finish_failed(self, journal, folder, error):
         report("finishing the recording", error)
-        message = str(error) if isinstance(error, Failure) else \
-            _("The recording could not be finished: {error}").format(error=error)
-        message += " " + _("Check the recording files in {folder}.").format(folder=folder)
+        message = (_("Recording saved. Free space to finish it in Meetings.")
+                   if isinstance(error, recording.InsufficientSpace) else _("The recording could not be finished."))
         if not self.busy:
             self._remember_error(message)
-            self._banner(message)
-        self.window.toast(message)
+        if self.busy or not self._on_screen:
+            self.window.toast(message, folder=folder)
+        else:
+            self._banner(message, folder=folder)
         library = getattr(self.window, "meetings", None)
         if journal is not None and library is not None:
-            library.failed(journal, message)
+            library.failed(journal, str(error) if isinstance(error, Failure) else message)
             library.refresh(force=True)
