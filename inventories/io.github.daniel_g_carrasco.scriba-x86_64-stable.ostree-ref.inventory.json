@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "artifact": "io.github.daniel_g_carrasco.scriba-x86_64-stable.ostree-ref",
-  "sha256": "fc1f0d8edddcdb9b1dd67629623d912cb7c56fbbccb959a3d2441ce45b4bfea1",
-  "revision": "41a5aa58cda21928121d0313cb08d006b490135e",
+  "sha256": "a7da29f74e23dd505ff3876fb5b0a228c322d61eb3b7df5c04f0e2f0b4b14cd6",
+  "revision": "02a86f760ab5f135a0813d2edf3ca61d92e6b4f4",
   "platform": "flatpak",
   "components": [
     {
       "ecosystem": "Flatpak",
       "name": "org.gnome.Platform/x86_64/50",
-      "version": "ac43a2a40ddb855048f7d8e42c1cfd6ae2d0ad7d88b09939f5dc371a3735f464"
+      "version": "c82961acd1b26075a73bb98ccffcbee2f6d7ce52bbd0888bdf616b0b073e06a0"
     },
     {
       "ecosystem": "Native",
@@ -56,5 +56,5 @@
       "version": "3.8.0"
     }
   ],
-  "ostree_commit": "95fb45eb9746624104ef367ef3e117d4bef3b8d6d06f88ec24db28ef0fb25d93"
+  "ostree_commit": "48623f6f3e6a8d1b82a4ca110a465ba62fedcf40843a894b84eb285f210c2a81"
 }
