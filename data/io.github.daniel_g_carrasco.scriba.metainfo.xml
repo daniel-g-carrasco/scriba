@@ -50,6 +50,11 @@
   </requires>
 
   <releases>
+    <release version="0.1.27" date="2026-12-29" type="stable">
+      <description>
+        <p>On Wayland, a click on the tray icon brings Scriba to the front when the desktop provides an activation token. Numbers in the speaker count and call timer fields now line up with the other settings. The signed Flatpak inventory now identifies the release tag.</p>
+      </description>
+    </release>
     <release version="0.1.26" date="2026-12-19" type="stable">
       <description>
         <p>Finishing asks only for the disk space it really needs and explains what to do when there is not enough, the view switcher is back in the header bar, and following the call at the start of a recording is reliable.</p>

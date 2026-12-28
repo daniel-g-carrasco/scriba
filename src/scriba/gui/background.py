@@ -63,7 +63,14 @@ class Background:
         if self.app.closing or self.app.exit_ready:
             return
         self.hidden = False
-        self.app._window().present()
+        window = self.app._window()
+        # the tray host's activation token, when it gave one (Linux): with it
+        # the compositor brings the window from another workspace
+        take = getattr(self.tray, "take_activation_token", None)
+        token = take() if take is not None else ""
+        if token:
+            window.set_startup_id(token)
+        window.present()
 
     def _availability(self, available):
         if not available and self.hidden and not self._stopping and not self.app.closing:

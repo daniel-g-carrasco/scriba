@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "group": "gtk-input",
+  "upstream_version": "91fdc3af734d11e7509d4506c7cb9a661a14d371",
+  "mappings": [
+    [
+      "gtk/comune/src/gui/input_style.py",
+      "src/scriba/gui/input_style.py"
+    ]
+  ],
+  "replacements": [],
+  "files": [
+    {
+      "source": "gtk/comune/src/gui/input_style.py",
+      "target": "src/scriba/gui/input_style.py",
+      "sha256": "c0bfff1e21164706ccedf8799fa2d8d386167150fad661ada8e6bae4e530d6e1",
+      "baseline_version": "91fdc3af734d11e7509d4506c7cb9a661a14d371"
+    }
+  ]
+}

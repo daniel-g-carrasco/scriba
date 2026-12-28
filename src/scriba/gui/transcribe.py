@@ -34,6 +34,7 @@ from scriba.app.meeting_work import Work  # noqa: E402
 from scriba.app.task import Cancelled, Failure  # noqa: E402
 from scriba.core import estimate, speech_languages  # noqa: E402
 from scriba.data.timing import clock  # noqa: E402
+from .input_style import align_number  # noqa: E402
 from scriba.i18n import _  # noqa: E402
 
 from .style_values import SPACE_XL  # noqa: E402
@@ -264,7 +265,7 @@ class TranscribePage(Adw.Bin):
         self.automatic_row.connect("notify::active", lambda r, _p: self._chose(
             "speaker_count", 0 if r.get_active() else int(self.count_row.get_value())))
         group.add(self.automatic_row)
-        self.count_row = Adw.SpinRow.new_with_range(1, MAX_SPEAKERS, 1)
+        self.count_row = align_number(Adw.SpinRow.new_with_range(1, MAX_SPEAKERS, 1))
         self.count_row.set_title(_("How Many People"))
         self.count_row.set_subtitle(_("If you know how many, the voices come out better"))
         self.count_row.connect("notify::value", lambda r, _p: self._counted(int(r.get_value())))

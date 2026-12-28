@@ -2,7 +2,7 @@
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import _setup
 
@@ -19,6 +19,16 @@ class BackgroundAccessTest(unittest.TestCase):
         self.background.tray = SimpleNamespace(available=False)
         self.background._stopping = False
         self.background.hidden = False
+
+    def test_wayland_activation_precedes_presentation(self):
+        self.background.tray.take_activation_token = Mock(side_effect=["test-activation", ""])
+        self.background.present()
+        self.background.present()
+        self.assertEqual(self.window.method_calls, [
+            call.set_startup_id("test-activation"),
+            call.present(),
+            call.present(),
+        ])
 
     def test_missing_tray_keeps_window_accessible(self):
         self.assertFalse(self.background.hide())

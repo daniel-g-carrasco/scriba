@@ -5,6 +5,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 are `0.x` while the app evolves. Stable Windows and Linux packages are
 available from GitHub Releases. Linux Flatpak builds and runtime checks use GNOME Platform 50. The app's metainfo carries a shorter description.
 
+## [0.1.27] - 2026-12-29
+
+### Fixed
+- On Wayland, a click on the tray icon brings Scriba to the front when the desktop provides an activation token.
+- Numbers in the speaker count and call timer fields now line up with the other settings.
+
+### Added
+- The signed Flatpak inventory now identifies the release tag.
+
 ## [0.1.26] - 2026-12-19
 
 ### Fixed

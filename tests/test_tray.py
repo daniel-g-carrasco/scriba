@@ -178,6 +178,14 @@ class TrayTest(unittest.TestCase):
         spin(0.3)
         self.assertEqual(self.clicked, ["sync", "activate"])
 
+    def test_the_hosts_activation_token_is_handed_over_once(self):
+        self.call(ITEM_PATH, "org.kde.StatusNotifierItem", "ProvideXdgActivationToken",
+                  GLib.Variant("(s)", ("token-from-the-host",)))
+        self.call(ITEM_PATH, "org.kde.StatusNotifierItem", "Activate", GLib.Variant("(ii)", (0, 0)))
+        spin(0.3)
+        self.assertEqual(self.tray.take_activation_token(), "token-from-the-host")
+        self.assertEqual(self.tray.take_activation_token(), "")      # once: the next click brings its own
+
     def test_submenu(self):
         menu = "/StatusNotifierItem/Menu"
         _rev, (_id, _props, children) = self.call(menu, "com.canonical.dbusmenu", "GetLayout",

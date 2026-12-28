@@ -161,7 +161,7 @@ jobs:
              *) printf 'untrusted comment: releases\n%s\n' "$MINISIGN_SECRET_KEY" ;;
            esac | tr -d '\r' > "$key")
           for f in scriba.flatpak scriba.flatpak.inventory.json "scriba-${GITHUB_REF_NAME}-linux-x86_64-sources.tar.xz"; do
-            minisign -S -s "$key" -m "$f" -x "$f.minisig" -t "timestamp:$(date +%s) file:$f hashed" </dev/null
+            minisign -S -s "$key" -m "$f" -x "$f.minisig" -t "timestamp:$(date +%s) file:$f hashed tag:$GITHUB_REF_NAME" </dev/null
             minisign -V -P "$PUBLIC_KEY" -m "$f" -x "$f.minisig"
           done
           rm -f "$key"

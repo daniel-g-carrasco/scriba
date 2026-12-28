@@ -19,6 +19,7 @@ from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 from scriba.app import custom_models  # noqa: E402
 from scriba.app.paths import nearest_folder  # noqa: E402
 from scriba.core.activity import Activities  # noqa: E402
+from .input_style import load_input_style  # noqa: E402
 from scriba.i18n import _  # noqa: E402
 
 
@@ -102,6 +103,7 @@ def load_style(display, folder: Path | None = None) -> list[str]:
     app starts all the same, with libadwaita's looks."""
     folder = folder or Path(__file__).resolve().parent
     refused = []
+    load_input_style(display)
     for name in STYLE_SHEETS:
         if not (folder / name).is_file():
             refused.append(f"{name}: missing")

@@ -1,5 +1,14 @@
 # Novità di Scriba
 
+## [0.1.27] - 2026-12-29
+
+### Correzioni
+- Su Wayland, un clic sull’icona nell’area di notifica riporta Scriba in primo piano quando l’ambiente desktop fornisce il codice di attivazione.
+- I valori del numero di partecipanti e del tempo di arresto dopo una chiamata sono allineati agli altri campi.
+
+### Aggiunte
+- La firma dell’inventario Flatpak ora indica il tag della versione.
+
 ## [0.1.26] - 2026-12-19
 
 ### Correzioni

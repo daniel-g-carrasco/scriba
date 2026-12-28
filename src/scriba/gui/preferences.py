@@ -16,6 +16,7 @@ from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 from scriba import APP_ID, APP_NAME, WEBSITE, WINDOWS, __version__  # noqa: E402
 from scriba.app import config, credits, interface_languages, jobs, models, recording  # noqa: E402
 from scriba.core import terms  # noqa: E402
+from .input_style import align_number  # noqa: E402
 from scriba.i18n import _, ngettext  # noqa: E402
 
 from . import about_widgets  # noqa: E402
@@ -161,7 +162,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
                 subtitle_lines=3)
             self.teams_names_row.connect("notify::active", lambda r, _p: self._set("teams_names", r.get_active()))
             group.add(self.teams_names_row)
-            self.call_stop_row = Adw.SpinRow.new_with_range(0, 60, 1)
+            self.call_stop_row = align_number(Adw.SpinRow.new_with_range(0, 60, 1))
             self.call_stop_row.set_title(_("Stop After a Call (Minutes)"))
             self.call_stop_row.set_subtitle(_("Set to 0 to keep recording until you press Stop."))
             self.call_stop_row.set_value(cfg.call_stop_minutes)

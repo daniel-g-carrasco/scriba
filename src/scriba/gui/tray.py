@@ -54,6 +54,7 @@ ITEM_XML = """
     <method name="SecondaryActivate"><arg name="x" type="i" direction="in"/><arg name="y" type="i" direction="in"/></method>
     <method name="ContextMenu"><arg name="x" type="i" direction="in"/><arg name="y" type="i" direction="in"/></method>
     <method name="Scroll"><arg name="delta" type="i" direction="in"/><arg name="orientation" type="s" direction="in"/></method>
+    <method name="ProvideXdgActivationToken"><arg name="token" type="s" direction="in"/></method>
     <signal name="NewTitle"/>
     <signal name="NewIcon"/>
     <signal name="NewAttentionIcon"/>
@@ -260,6 +261,11 @@ class TrayIcon:
         self.app_id = app_id
         self.title = title
         self.on_activate = on_activate
+        # The host's xdg-activation token for the next Activate (the SNI
+        # method ProvideXdgActivationToken, KDE's): on Wayland a window can
+        # come forward only with one, and the click was on the host's
+        # surface, not ours. take_activation_token() hands it over once.
+        self._activation_token = ""
         self.icon_theme_path = icon_theme_path
         self.icon_name = f"{app_id}-symbolic"
         self.tooltip_title = title
@@ -443,8 +449,15 @@ class TrayIcon:
         }
         return values.get(prop)
 
-    def _item_call(self, _conn, _sender, _path, _iface, method, _params, invocation):
-        if method in ("Activate", "SecondaryActivate"):
+    def take_activation_token(self) -> str:
+        """The token the host gave for this activation, once ("" without one)."""
+        token, self._activation_token = self._activation_token, ""
+        return token
+
+    def _item_call(self, _conn, _sender, _path, _iface, method, params, invocation):
+        if method == "ProvideXdgActivationToken":
+            self._activation_token = params.unpack()[0]
+        elif method in ("Activate", "SecondaryActivate"):
             GLib.idle_add(lambda: self.on_activate() and False)
         invocation.return_value(None)
 
