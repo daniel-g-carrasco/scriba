@@ -61,27 +61,22 @@ jobs:
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-meson
             mingw-w64-ucrt-x86_64-ninja
-      - name: Compatible ONNX Runtime dependency versions
-        # ONNX Runtime 1.29.0-2 imports Abseil 2605. The rolling repository
-        # already ships Abseil 2608 and rebuilt protobuf/re2, but not ONNX.
-        # Keep this small ABI family together until ONNX is rebuilt too.
-        # The check below and finish_bundle's full import check are blocking.
+      - &check_onnx
+        name: Load the ONNX Runtime API used by Scriba
+        # The UCRT64 packages are built together again. Check the real ABI
+        # before running tests and before building the installer.
         run: |
-          test "$(pacman -Q mingw-w64-ucrt-x86_64-onnxruntime)" = "mingw-w64-ucrt-x86_64-onnxruntime 1.29.0-2"
-          mkdir -p build/onnx-dependencies
-          cd build/onnx-dependencies
-          cat > SHA256SUMS <<'CHECKSUMS'
-          89803dbb88b7e1a18169fd2ecefa2b85de3d99fcd5d6899b737e4451532b691f  mingw-w64-ucrt-x86_64-abseil-cpp-20260526.0-1-any.pkg.tar.zst
-          39446eb547ad14187dc6f126ea978ec49c9648db340e14c244da033a030502eb  mingw-w64-ucrt-x86_64-protobuf-36.2-1-any.pkg.tar.zst
-          42b02745d0725a58a0bd442ebc7bf82b28b42257e28c5459bd02ee80b2a2fa92  mingw-w64-ucrt-x86_64-re2-20251105-3-any.pkg.tar.zst
-          CHECKSUMS
-          while read -r checksum package; do
-            curl -fL --retry 3 -o "$package" "https://repo.msys2.org/mingw/ucrt64/$package"
-            curl -fL --retry 3 -o "$package.sig" "https://repo.msys2.org/mingw/ucrt64/$package.sig"
-          done < SHA256SUMS
-          sha256sum -c SHA256SUMS
-          pacman -U --noconfirm ./*.pkg.tar.zst
-          env -u MSYSTEM python -c "import ctypes, os, sys; from pathlib import Path; p = Path(sys.prefix) / 'bin'; h = os.add_dll_directory(str(p)); ctypes.CDLL(str(p / 'onnxruntime.dll')); print('ONNX Runtime loads with the pinned dependency family')"
+          env -u MSYSTEM python - <<'PY'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "src")
+          from scriba.app.engines import onnx
+          dll = onnx.find_library()
+          if dll is None or dll.parent.resolve() != (Path(sys.prefix) / "bin").resolve():
+              raise SystemExit(f"Unexpected ONNX Runtime location: {dll}")
+          onnx.api()
+          print(f"Loaded ONNX Runtime API {onnx.API_VERSION} from {dll}")
+          PY
       - name: Exact GstPlay backport inputs
         id: gstplay-inputs
         run: echo "key=$(env -u MSYSTEM python tools/build_gstplay.py --cache-key)" >> "$GITHUB_OUTPUT"
@@ -182,27 +177,7 @@ jobs:
             mingw-w64-ucrt-x86_64-nasm
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-zlib
-      - name: Compatible ONNX Runtime dependency versions
-        # ONNX Runtime 1.29.0-2 imports Abseil 2605. The rolling repository
-        # already ships Abseil 2608 and rebuilt protobuf/re2, but not ONNX.
-        # Keep this small ABI family together until ONNX is rebuilt too.
-        # The check below and finish_bundle's full import check are blocking.
-        run: |
-          test "$(pacman -Q mingw-w64-ucrt-x86_64-onnxruntime)" = "mingw-w64-ucrt-x86_64-onnxruntime 1.29.0-2"
-          mkdir -p build/onnx-dependencies
-          cd build/onnx-dependencies
-          cat > SHA256SUMS <<'CHECKSUMS'
-          89803dbb88b7e1a18169fd2ecefa2b85de3d99fcd5d6899b737e4451532b691f  mingw-w64-ucrt-x86_64-abseil-cpp-20260526.0-1-any.pkg.tar.zst
-          39446eb547ad14187dc6f126ea978ec49c9648db340e14c244da033a030502eb  mingw-w64-ucrt-x86_64-protobuf-36.2-1-any.pkg.tar.zst
-          42b02745d0725a58a0bd442ebc7bf82b28b42257e28c5459bd02ee80b2a2fa92  mingw-w64-ucrt-x86_64-re2-20251105-3-any.pkg.tar.zst
-          CHECKSUMS
-          while read -r checksum package; do
-            curl -fL --retry 3 -o "$package" "https://repo.msys2.org/mingw/ucrt64/$package"
-            curl -fL --retry 3 -o "$package.sig" "https://repo.msys2.org/mingw/ucrt64/$package.sig"
-          done < SHA256SUMS
-          sha256sum -c SHA256SUMS
-          pacman -U --noconfirm ./*.pkg.tar.zst
-          env -u MSYSTEM python -c "import ctypes, os, sys; from pathlib import Path; p = Path(sys.prefix) / 'bin'; h = os.add_dll_directory(str(p)); ctypes.CDLL(str(p / 'onnxruntime.dll')); print('ONNX Runtime loads with the pinned dependency family')"
+      - *check_onnx
       - name: Exact GstPlay backport inputs
         id: gstplay-inputs
         run: echo "key=$(env -u MSYSTEM python tools/build_gstplay.py --cache-key)" >> "$GITHUB_OUTPUT"
